@@ -107,6 +107,7 @@ repos:
     hooks:
       - id: clang-tidy # The user need to have build the C++ project with CMake first
         args: [-p=src/mechanical_layer/build]
+        exclude: ^src/mechanical_layer/3rdparty/tinyxml/tinyxml2\.(h|cpp)$
 
   - repo: https://github.com/cpplint/cpplint
     rev: 2.0.2
