@@ -14,6 +14,7 @@ After modifying the C++ code, run a series of eight series of tests (covering di
    .. code-block:: bash
 
       ./make_tests_videos.sh
+
    All videos are saved in the ``tests/mechanical_layer/videos`` folder.
 
 .. note::
@@ -33,6 +34,10 @@ The eight test scenarios are as follows:
 1. **Agent pushing another agent** (``test_push_agent_agent`` folder)
 
    Tests the force orthogonal to the contact surface, representing a damped spring interaction between two agents.
+   In ``test_horizontal_momentum``, the two agents have different masses and the same
+   floor damping rate :math:`\lambda`. Up to 0.3 s, the only horizontal external
+   force is floor damping. The total momentum must therefore satisfy
+   :math:`P_x(t) = P_x(0)\exp(-\lambda t)` across the collision.
 
 2. **Agent colliding with a wall** (``test_push_agent_wall`` folder)
 

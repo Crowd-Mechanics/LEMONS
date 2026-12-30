@@ -622,9 +622,9 @@ void MechanicalLayer::loop()
     {
         auto Motion = get_interactions(cpt_shape, false);
         const unsigned cpt_agent(active_shapeIDagent[cpt_shape]);
-        forthonp1[cpt_agent] = forthonp1[cpt_agent] + get<0>(Motion);
-        ftnp1[cpt_agent] = ftnp1[cpt_agent] + get<1>(Motion);
-        taunp1[cpt_agent] = taunp1[cpt_agent] + get<2>(Motion);
+        forthonp1[cpt_agent] = forthonp1[cpt_agent] + (1. / masses[cpt_agent]) * get<0>(Motion);
+        ftnp1[cpt_agent] = ftnp1[cpt_agent] + (1. / masses[cpt_agent]) * get<1>(Motion);
+        taunp1[cpt_agent] = taunp1[cpt_agent] + (1. / mois[cpt_agent]) * get<2>(Motion);
     }
 
     //  Loop over agents for velocities
