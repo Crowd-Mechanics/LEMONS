@@ -146,8 +146,10 @@ def test_forward_rolling(supported_motion: pd.DataFrame) -> None:
     """
     moving = supported_motion
     assert (moving["vx"] > moving["vy"].abs()).all()
-    assert moving.loc[12.0, "x"] - moving.loc[1.2, "x"] > 0.25
-    assert moving.loc[12.0, "theta"] - moving.loc[1.2, "theta"] > np.pi / 2
+    assert moving["x"].iloc[-1] - moving.loc[1.0, "x"] > 0.25
+    # A forward roll must not rock back when the supporting disk changes.
+    assert (moving.loc[1.1:, "theta"].diff().dropna() >= 0).all()
+    assert moving["theta"].iloc[-1] - moving.loc[1.0, "theta"] > np.pi / 2
 
 
 def test_pair_angular_momentum(free_pair: pd.DataFrame) -> None:

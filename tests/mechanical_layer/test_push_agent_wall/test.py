@@ -37,7 +37,9 @@ Tests cover:
 # you accept its terms.
 
 import math
+import shutil
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -190,6 +192,60 @@ def test_stationary_phase(df: pd.DataFrame) -> None:
     assert not violations_stationary, f"Non-zero velocity in stationary phase: {violations_stationary}"
 
 
+@pytest.mark.parametrize("partner", ["wall", "agent"])
+@pytest.mark.parametrize("overlap", [OVERLAP, -OVERLAP], ids=["opening", "separated"])
+def test_unilateral_release(tmp_path: Path, partner: str, overlap: float) -> None:
+    """
+    Check free motion and loss of tangential memory when normal load vanishes.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Isolated directory for one mechanical step.
+    partner : str
+        Wall or second agent in the corresponding five-disk push scenario.
+    overlap : float
+        Signed indentation in metres. A negative value denotes a gap.
+    """
+    script = Path(__file__).resolve().with_name("contact_probe.py")
+    root = script.parent.parent
+    scenario = f"test_push_agent_{partner}"
+    for name in ("Agents.xml", "Materials.xml", "Geometry.xml"):
+        shutil.copyfile(root / scenario / "static" / name, tmp_path / name)
+    step = 1e-6
+    (tmp_path / "Parameters.xml").write_text(
+        f'<Parameters><Directories Static="./" Dynamic="./"/><Times TimeStep="{step}" TimeStepMechanical="{step}"/></Parameters>'
+    )
+    # Disk 2 is 15 mm ahead of each centre. The offsets cancel for a pair.
+    initial = ET.parse(root / "initial_agent_dynamics_files" / f"AgentDynamics_{scenario}.xml")
+    states = initial.findall("Agent/Kinematics")
+    if partner == "agent":
+        x = float(states[1].attrib["Position"].split(",")[0]) - 0.144 - 0.150
+        contact = '<Agent Id="1"><Interaction ParentShape="2" ChildShape="2" TangentialRelativeDisplacement="0,2e-6"/></Agent>'
+    else:
+        x = 2 - 0.131 - 0.015
+        contact = '<Wall ShapeId="2" WallId="0" CornerId="1" TangentialRelativeDisplacement="0,2e-6"/>'
+    # At 0.1 mm overlap the 1300 N viscous term exceeds the elastic load.
+    # Across a gap even an approaching body must feel no contact force.
+    vx = -0.1 if overlap > 0 else 0.1
+    states[0].attrib.update(Position=f"{x + overlap},1", Velocity=f"{vx},0")
+    path = tmp_path / "AgentDynamics.xml"
+    initial.write(path)
+    history = tmp_path / "AgentInteractions.xml"
+    history.write_text(f'<Interactions><Agent Id="0">{contact}</Agent></Interactions>')
+    subprocess.run([sys.executable, str(script)], cwd=tmp_path, check=True, timeout=30)
+
+    # Only floor drag acts. The second agent, if present, must stay at rest.
+    damping = float(ET.parse(tmp_path / "Agents.xml").findall("Agent")[0].attrib["FloorDamping"])
+    final = ET.parse(path).findall("Agent/Kinematics")
+    assert len(final) == len(states)
+    for index, state in enumerate(final):
+        ux, uy = map(float, state.attrib["Velocity"].split(","))
+        expected = vx * math.exp(-damping * step) if index == 0 else 0.0
+        np.testing.assert_allclose([ux, uy, float(state.attrib["Omega"])], [expected, 0, 0], rtol=0, atol=1e-12)
+    assert not history.exists()
+
+
 def test_normal_rebound(df: pd.DataFrame) -> None:
     """
     Check the rebound velocity of the frontal disk against the damped oscillator.
@@ -213,12 +269,18 @@ def test_normal_rebound(df: pd.DataFrame) -> None:
         shear = float(material.attrib["ShearModulus"])
         compliance += (4 * shear - young) / (4 * shear**2)
 
-    # The indentation returns to zero after one damped half-period.
-    alpha = 0.5 * (damping + float(law.attrib["GammaNormal"]) / mass)
-    duration = np.pi / np.sqrt(1 / (compliance * mass) - alpha**2)
-    # Floor drag acts both before and after contact. At 0.9 s the agent has separated.
+    # During unloading the normal force vanishes before the indentation returns to zero.
+    # For h proportional to exp(-alpha*t) sin(omega*t), solve k*h + gamma*h' = 0.
+    gamma = float(law.attrib["GammaNormal"])
+    stiffness = 1 / compliance
+    alpha = 0.5 * (damping + gamma / mass)
+    omega = np.sqrt(stiffness / mass - alpha**2)
+    phase = np.arctan2(gamma * omega, gamma * alpha - stiffness)
+    duration = phase / omega
+    # Floor drag acts before impact and after release. At 0.9 s the agent has separated.
     t = 0.9
-    rebound = -1.5 * np.exp(-damping * (t - duration) - alpha * duration)
+    release = np.cos(phase) - alpha / omega * np.sin(phase)
+    rebound = 1.5 * release * np.exp(-damping * (t - duration) - alpha * duration)
     np.testing.assert_allclose(df.loc[df["t"] == t, "vx"].to_numpy(), [rebound], rtol=2e-3)
 
 
@@ -238,14 +300,17 @@ def test_off_axis_torque(tmp_path: Path, angle: float, preload: float) -> None:
     angle : float
         Initial inclination in radians, setting the normal force lever arm.
     preload : float
-        Elastic extension in metres. With zero preload friction is disabled.
+        Elastic extension in metres. The preloaded case uses the rolling wall contact law.
     """
-    state, _ = probe(tmp_path, angle=angle, preload=preload, friction=0.8 if preload else 0.0)
+    # At rest the dashpots contribute only after acceleration. On this short step,
+    # even the rolling wall law changes the force by much less than the tolerance.
+    step = 1e-9
+    state, _ = probe(tmp_path, angle=angle, preload=preload, step=step, duration=step)
     # At rest, F = (-kn h, -kt xi) and GC joins the mass centre to the contact.
     rx = 0.015 * math.cos(angle) + 0.131 - OVERLAP / 2
     ry = 0.015 * math.sin(angle)
     torque = ry * KN * OVERLAP - rx * KT * preload
     vx, vy = map(float, state.attrib["Velocity"].split(","))
-    assert vx == pytest.approx(-KN * OVERLAP * 1e-6 / 90.72, rel=2e-5)
-    assert vy == pytest.approx(-KT * preload * 1e-6 / 90.72, rel=2e-5)
-    assert float(state.attrib["Omega"]) == pytest.approx(torque * 1e-6 / 1.91, rel=2e-5)
+    assert vx == pytest.approx(-KN * OVERLAP * step / 90.72, rel=2e-5)
+    assert vy == pytest.approx(-KT * preload * step / 90.72, rel=2e-5)
+    assert float(state.attrib["Omega"]) == pytest.approx(torque * step / 1.91, rel=2e-5)

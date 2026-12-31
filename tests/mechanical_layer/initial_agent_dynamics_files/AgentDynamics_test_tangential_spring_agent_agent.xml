@@ -10,6 +10,6 @@
     </Agent>
     <Agent Id="2">
         <Kinematics Position="2.15,0.462" Velocity="0.04,0" Theta="1.57079632679" Omega="0.0"/>
-        <Dynamics Fp="3.6288,15" Mp="0.0"/>
+        <Dynamics Fp="3.0,12" Mp="0.0"/>
     </Agent>
 </Agents>

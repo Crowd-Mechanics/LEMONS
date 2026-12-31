@@ -138,12 +138,12 @@ def test_coasting_approach(supported_motion: pd.DataFrame) -> None:
     supported_motion : pd.DataFrame
         Output states of the mobile agent while agent 1 stays against the wall.
     """
-    approach = supported_motion.loc[:1.1]
+    approach = supported_motion.loc[:1.0]
     time = approach.index.to_numpy(dtype=float)
     rate = 0.001
     integral = -np.expm1(-rate * time) / rate
-    np.testing.assert_allclose(approach["vx"], 0.04 * np.exp(-rate * time), atol=1e-9, rtol=0)
-    np.testing.assert_allclose(approach["x"], 2.0 + 0.04 * integral, atol=1e-9, rtol=0)
+    np.testing.assert_allclose(approach["vx"], 0.044 * np.exp(-rate * time), atol=1e-9, rtol=0)
+    np.testing.assert_allclose(approach["x"], 2.0 + 0.044 * integral, atol=1e-9, rtol=0)
     np.testing.assert_allclose(approach["vy"], (0.8 / 45.36) * integral, atol=1e-9, rtol=0)
 
 
@@ -158,7 +158,8 @@ def test_forward_sliding(supported_motion: pd.DataFrame) -> None:
     """
     moving = supported_motion
     assert (moving["vx"] > moving["vy"].abs()).all()
-    assert moving.loc[12.0, "x"] - moving.loc[1.2, "x"] > 0.25
+    assert moving["x"].iloc[-1] - moving.loc[1.0, "x"] > 0.25
+    # Off-centre normal forces may rotate the sliding agent slightly.
     assert moving["theta"].abs().max() < np.deg2rad(1)
 
 

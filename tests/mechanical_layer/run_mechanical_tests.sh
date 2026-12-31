@@ -7,8 +7,10 @@ if [[ $# -gt 1 || ( $# -eq 1 && ${1:-} != --videos ) ]]; then
 	exit 2
 fi
 
+# Resolve paths relative to this script, even when run from the repository root.
 cd "$(dirname "$0")"
 build_dir="$PWD/../../src/mechanical_layer/build"
+# Detect the native extension on macOS and Linux.
 os="$(uname -s)"
 
 # Check the native CMake library before launching any tests.
@@ -54,11 +56,13 @@ fi
 if [[ ${1:-} == --videos ]]; then
 	mkdir -p movies
 	review="$(mktemp -d "$PWD/movies/review.XXXXXX")"
-	touch "$review/started"
+	# Keep the report timestamp unchanged until the renderer has checked the input frames.
+	printf 'Mechanical tests run on %s at %s\n' "$os" "$(date -u '+%Y-%m-%d %H:%M:%S UTC')" >"$review/results.txt"
 fi
 
 status=0
 summary=()
+# Process each immediate test subdirectory in its own working directory.
 for dir in test_*/; do
 	dir="${dir%/}"
 	if [[ ! -f "$dir/test.py" ]]; then
@@ -85,8 +89,8 @@ if [[ ${#summary[@]} -eq 0 ]]; then
 	exit 1
 fi
 if [[ ${1:-} == --videos ]]; then
-	printf '%s\n' "${summary[@]}" >"$review/results.txt"
 	./make_tests_videos.sh "$review" || status=1
+	printf '%s\n' "${summary[@]}" >>"$review/results.txt"
 fi
 
 printf '\nMechanical tests\n'

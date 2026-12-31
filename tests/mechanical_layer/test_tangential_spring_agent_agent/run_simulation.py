@@ -33,7 +33,7 @@ from shutil import copyfile
 
 # === Simulation Parameters ===
 dt = 0.1  # Time step for the decisional layer (matches "TimeStep" in Parameters.xml)
-Ndt = 150  # Twelve seconds with constant loads, including the approach.
+Ndt = 150  # Number of decisional steps, including the approach (15 s by default).
 
 # === Paths Setup ===
 outputPath = Path("outputXML/")  # Directory to store output XML files
@@ -92,13 +92,19 @@ for t in range(Ndt):
         # If the AgentInteractions file does not exist, skip copying
         pass
 
-    # Keep the normal load constant. Agent 2 receives no horizontal drive.
+    # === Decision/Controller Layer for Next Step ===
+    # Read the output AgentDynamics XML as input for the next run.
+    # This is where you (or another program) can set new forces/moments for each agent for the next simulation step.
     tree = ET.parse("dynamic/" + agentDynamicsFilename)
+    # Restore the initial external forces (Fp) and torques (Mp) for each agent to maintain constant loading throughout the simulation.
+    # The kinematic variables computed by the mechanical layer are preserved.
     for agent in tree.findall("Agent"):
+        # Match by ID because the engine writes kinematics without a Dynamics element.
         load = loads[agent.attrib["Id"]]
         if load is None:
             raise ValueError("Missing initial loading conditions")
         agent.append(load)
+    # Write the modified XML back, to be used in the next iteration.
     tree.write("dynamic/" + agentDynamicsFilename)
 
 # After all simulation steps are complete, print a final message.

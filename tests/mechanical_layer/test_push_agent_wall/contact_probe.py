@@ -46,7 +46,6 @@ def probe(
     angle: float = 0.0,
     preload: float = 0.0,
     speed: float = 0.0,
-    friction: float = 0.0,
     step: float = 1e-6,
     duration: float = 1e-6,
     free: bool = False,
@@ -64,8 +63,6 @@ def probe(
         Initial vertical spring extension in metres.
     speed : float
         Initial vertical speed in metres per second.
-    friction : float
-        Coulomb coefficient against concrete.
     step : float
         Mechanical time step in seconds.
     duration : float
@@ -82,13 +79,9 @@ def probe(
     static = script.parent / "static"
     for name in ("Agents.xml", "Geometry.xml"):
         shutil.copyfile(static / name, directory / name)
-    materials = ET.parse(static / "Materials.xml")
-    law = materials.find(".//Contact[@Id1='concrete'][@Id2='human_naked']")
-    assert law is not None
-    law.set("GammaNormal", "0")
-    law.set("GammaTangential", "0")
-    law.set("KineticFriction", str(friction))
-    materials.write(directory / "Materials.xml")
+    # The push scenario is frictionless. A preload needs the existing sticking wall law.
+    source = script.parent.parent / "test_tangential_spring_agent_wall/static" if preload else static
+    shutil.copyfile(source / "Materials.xml", directory / "Materials.xml")
     (directory / "Parameters.xml").write_text(
         f'<Parameters><Directories Static="./" Dynamic="./"/><Times TimeStep="{duration}" TimeStepMechanical="{step}"/></Parameters>'
     )

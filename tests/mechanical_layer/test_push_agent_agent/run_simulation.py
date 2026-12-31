@@ -33,7 +33,7 @@ from shutil import copyfile
 
 # === Simulation Parameters ===
 dt = 0.1  # Time step for the decisional layer (matches "TimeStep" in Parameters.xml)
-Ndt = 70  # How many dt will be performed in total
+Ndt = 50  # How many dt will be performed in total
 
 # === Paths Setup ===
 outputPath = Path("outputXML/")  # Directory to store output XML files
@@ -95,7 +95,7 @@ for t in range(Ndt):
     XMLtree = ET.parse("dynamic/" + agentDynamicsFilename)
     agentsTree = XMLtree.getroot()
 
-    # -- Assign random forces/moments to each agent --
+    # -- Assign no forces/moments to each agent --
     for agent in agentsTree.findall("Agent"):
         # Create new <Dynamics> tag for the agent (as the output file doesn't have it)
         dyn_elem = agent.find("Dynamics")

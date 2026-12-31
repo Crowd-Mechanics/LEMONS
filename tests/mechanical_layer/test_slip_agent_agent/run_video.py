@@ -26,11 +26,13 @@
 # you accept its terms.
 
 import argparse
+import math
 import os
 import subprocess
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
 
 import configuration.backup.dict_to_xml_and_reverse as fun_xml  # For converting XML to dictionary and vice versa
 from configuration.models.crowd import create_agents_from_dynamic_static_geometry_parameters  # For creating agents based on XML data
@@ -49,6 +51,7 @@ dt = 0.1  # Time step for the decisional layer (matches "TimeStep" in Parameters
 # Define the paths to the folders you'll use
 CWD = Path(__file__).parent  # Current working directory
 inputPath = CWD / "inputXML"
+# Count the input frames so the movie follows changes to the simulation duration.
 Ndt = len(list(inputPath.glob("AgentDynamics input t=*.xml")))
 if not Ndt:
     raise FileNotFoundError(f"No simulation frames in {inputPath}")
@@ -75,6 +78,7 @@ geometry_dict = fun_xml.geometry_xml_to_dict(geometry_xml)
 for t in range(Ndt):
     current_time = t * dt
 
+    # Require consecutive frames. A missing input would shift the movie time base.
     dynamics_file = inputPath / f"AgentDynamics input t={current_time:.1f}.xml"
 
     # === Read and process the dynamics XML file ===
@@ -91,16 +95,28 @@ for t in range(Ndt):
     )
 
     # Plot and save the crowd as a PNG file
-    plot.display_crowd2D(crowd)[0]
-    plt.savefig(plotsPath / rf"crowd2D_t={t:d}.png", dpi=300, format="png")
-    plt.close()
+    fig, ax = plot.display_crowd2D(crowd)
+    fig.set_size_inches(10, 6)
+    # Keep both supported agents and the complete path of agent 2 in a fixed view (cm).
+    ax.set(xlim=(173, 302), ylim=(30, 103))
+    # Display the orientation of the propulsion force of the first agent as an arrow on the plot.
+    pose = dynamic_dict["Agents"]["Agent2"]["Kinematics"]
+    x, y = pose["Position"]
+    theta = np.arctan2(pose["Velocity"][1], pose["Velocity"][0])  # Angle of the velocity vector
+    ax.arrow(100 * x, 100 * y, 10 * math.cos(theta), 10 * math.sin(theta), head_width=2, head_length=3, fc="black", ec="black")
+    ax.text(100 * x + 10 * math.cos(theta), 100 * y + 10 * math.sin(theta), "Fp", fontsize=12, color="black", ha="left", va="bottom")
+    fig.tight_layout()
+    fig.savefig(plotsPath / rf"crowd2D_t={t:d}.png", dpi=160, format="png")
+    plt.close(fig)
 
 
-# Encode once and propagate FFmpeg errors to the batch runner.
+# === Export to a movie with FFmpeg ===
+# Encode the numbered PNG files directly to MOV and report failures to the batch runner.
 moviesPath = args.output_dir or CWD / "movies"
 moviesPath.mkdir(parents=True, exist_ok=True)
 frames = plotsPath / "crowd2D_t=%d.png"
 movie = moviesPath / f"{CWD.name}.mov"
+# Show one frame per decisional step, at the physical speed of the simulation.
 inputs = ["-framerate", str(int(1 / dt)), "-i", str(frames)]
 encoding = ["-threads", "2", "-pix_fmt", "yuv420p"]
 subprocess.run([args.ffmpeg, "-nostdin", "-y", "-loglevel", "error", *inputs, *encoding, movie], check=True)

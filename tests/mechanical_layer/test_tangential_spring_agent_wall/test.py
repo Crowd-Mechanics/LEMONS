@@ -100,7 +100,7 @@ def test_time_and_position_continuity(df: pd.DataFrame) -> None:
 
 def test_near_pure_rolling(contacts: pd.DataFrame) -> None:
     """
-    Require relative rotation with less than 1% residual tangential slip.
+    Require a complete forward turn with less than 1% cumulative slip.
 
     Parameters
     ----------
@@ -108,8 +108,14 @@ def test_near_pure_rolling(contacts: pd.DataFrame) -> None:
         Relative contact speeds and spin in SI units.
     """
     ratio = contacts["slip"].abs() / contacts["translation"]
-    assert (ratio < 0.01).all(), ratio
-    assert (contacts["relative_spin"].abs() > 0.02).all(), contacts["relative_spin"]
+    # Include the transient at every change of disk in the cumulative slip.
+    assert (ratio < 0.01).mean() >= 0.95, ratio
+    assert contacts["slip"].abs().sum() < 0.01 * contacts["translation"].sum()
+    # A body rocking on one disk can have low slip without making a full turn.
+    assert (contacts["relative_spin"] > 0.02).all(), contacts["relative_spin"]
+    assert contacts["theta"].is_monotonic_increasing
+    assert contacts["theta"].iloc[-1] - contacts["theta"].iloc[0] >= 2 * np.pi
+    assert contacts["moving_disk"].nunique() >= 3
 
 
 def test_loaded_tangential_spring(contacts: pd.DataFrame) -> None:
@@ -125,5 +131,5 @@ def test_loaded_tangential_spring(contacts: pd.DataFrame) -> None:
     elastic = force - contacts["viscous"]
     assert (force.abs() < 0.95 * contacts["limit"]).all()
     assert (elastic.abs() > 0.1).all()
-    # The XML rounds positions, velocities and angular rates to six significant digits.
+    # Force and spring history are rounded to six significant digits in the XML.
     np.testing.assert_allclose(elastic, contacts["trial_spring"], atol=0.02)

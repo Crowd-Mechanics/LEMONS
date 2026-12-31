@@ -114,6 +114,9 @@ def test_near_pure_sliding(contacts: pd.DataFrame) -> None:
     fraction = contacts["rotation"] / contacts["translation"]
     assert (fraction < 0.05).all(), fraction
     assert (contacts["slip"] > 0).all()
+    # Small angular speeds must not accumulate into a visible rotation.
+    assert np.ptp(contacts["theta"]) < np.deg2rad(1)
+    assert contacts.groupby("t")["translation"].mean().sum() * 0.1 > 1.0
 
 
 def test_sliding_friction(contacts: pd.DataFrame) -> None:

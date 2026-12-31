@@ -18,7 +18,10 @@ To run the tests and render the results, including failed scenarios, use:
    ./run_mechanical_tests.sh --videos
 
 Each run creates a separate ``movies/review.*`` folder with ``results.txt`` and
-the available movies. The reference movies in ``movies/`` are left untouched.
+the available movies. The report is opened before pytest starts. Its timestamp
+lets the renderer reject leftover frames from previous runs. The runner
+appends the test results after rendering and leaves the reference movies
+in ``movies/`` untouched.
 To render existing XML frames without rerunning pytest, run
 ``./make_tests_videos.sh`` separately. Those frames may come from an earlier run.
 
@@ -46,11 +49,17 @@ The eight test scenarios are as follows:
 
 2. **Agent colliding with a wall** (``test_push_agent_wall`` folder)
 
-   The first rebound at 0.9 s follows from the damped half-period of the
-   frontal contact. The five-second trajectory also checks the final speed.
+   For both contacts, the normal force is zero for non-positive overlap.
+   During overlap, use :math:`F_n = \max(0, k_n h + \gamma_n \dot h)`.
+   This unilateral cutoff supplements Eqs. (A.7) and (A.9) of the paper.
+   The first zero of the force during unloading determines the rebound
+   measured at 0.9 s. The five-second trajectory also checks the final speed.
    A separate one-step test holds the indentation at 0.1 mm initially.
    At zero friction, tilting the body by +0.1 or -0.1 rad reverses the
-   normal torque. A preloaded spring adds a known tangential torque.
+   normal torque. The preload experiment reads the rolling wall material
+   file unchanged, so the tangential spring can carry a known load. These
+   four impulse checks start from rest and use a single 1 ns step to keep
+   the change in force from damping below the test tolerance.
 
 3. **Near-pure sliding between agents** (``test_slip_agent_agent`` folder)
 
@@ -84,52 +93,82 @@ The eight test scenarios are as follows:
 How the contact tests distinguish sliding from rolling
 ------------------------------------------------------
 
-Both agent-agent runs use the same three five-disk bodies, masses,
-moments of inertia and wall. The initial state and constant loads are in
-``AgentDynamics_wall_supported_pair.xml``. The driver restores these loads
-after each call. All coordinates, velocities and angles are integrated.
+The four runs use the original five-disk shapes and the material file of
+each scenario. The sliding and rolling scenarios already have different
+contact laws. No driver or fixture edits their material coefficients.
+The white dot marks a point fixed to one shoulder. Movies use one frame
+per 0.1 s of physical time. Both runs start with zero spin. All positions
+and angles are integrated by the engine.
 
-* Agents 0 and 1 start at the upper wall with 50 N each towards the wall.
-  The reaction on agent 1 must exceed 20 N. Its centre must stay within
-  1 mm of (2.2, 0.849) m and its angle within 0.25 degrees of its initial
-  value. Its speed must stay below 5 mm/s.
-* Agent 2 starts at (2.0, 0.54) m with horizontal speed 0.04 m/s,
-  zero vertical speed and zero spin. A constant 0.8 N load towards the
-  wall maintains contact as the active disks change. There is no horizontal
-  drive, imposed torque or withdrawal. The initial gap gives a short
-  approach before a long pass under agent 1.
-* The translational floor damping rate is :math:`\lambda=0.001` per second.
-  The input reader requires positive damping. Before impact, check
-  :math:`v_x=v_0\exp(-\lambda t)` and the integrated displacement,
-  plus :math:`v_y=F_y(1-\exp(-\lambda t))/(m\lambda)`.
-  The engine preserves double precision in the state XML. Rounding to
-  six significant digits can exceed the indentation between disks and
-  break contact on restart.
-* Check the full 12 s trajectory. Horizontal velocity must stay positive
-  and larger than the magnitude of vertical velocity. At each of the
-  109 outputs from 1.2 to 12 s, require one contact between agents 1 and 2.
-  Agent 2 must advance at least 25 cm during this interval. Its angle must
-  stay within one degree of zero in sliding. In rolling it must turn by
-  at least a quarter turn.
+Agent against a wall
+^^^^^^^^^^^^^^^^^^^^^
 
-The normal damping is 40000 N s/m at both interfaces. Angular damping is
-250 per second for the supports. For the moving body, the sliding test
-uses 40 per second to limit the spin induced by off-centre normal forces.
-The rolling test uses 0.1 per second. These experiments check two regimes.
-Several parameters differ, so they cannot isolate the effect of friction
-alone.
+Both runs start on the upper edge of the enclosure. Its tangent is parallel
+to (30, -7). The agent moves along it at 0.25 m/s under a constant 55 N
+load towards the wall. The position includes the small elastic indentation
+associated with this load. No external torque is applied.
 
-The wall exerts an external force on the pair. The momentum tests therefore
-use the original free-pair inputs in an isolated temporary directory with
-a common floor damping rate of 2 per second and normal damping of 13000 N s/m.
-This leaves the 12 s video frames intact. The two inclined-wall tests retain their original 1 s duration.
+* **Sliding** uses a 3.3 m wide enclosure. The 23.23 N tangential drive
+  balances floor drag and friction, :math:`90.72 \times 0.25 + 0.01 \times 55`
+  in newtons. The initial inclination offsets the normal and frictional
+  torques on the supporting shoulder. The angle must vary by less than
+  one degree and the agent must travel more than one metre.
+* **Rolling** uses a 2.7 m wide enclosure. A constant 38 N tangential
+  drive carries the body over changes of supporting disk. Check forward
+  rotation at every output, at least one complete turn and at least three
+  different active disks. The centre can move normal to the wall because
+  the body is not circular.
 
-The tests match ``AgentDynamics`` and ``AgentInteractions`` at intervals of
-0.1 s. Each sample uses the disk indices reported for that instant.
-The thresholds below apply at these output times. When the contact
-moves to a neighbouring disk, brief double contacts, force reversals
-and slip peaks can occur between frames. Resolving these events requires
-measurements at the mechanical time step of 5 microseconds.
+The default duration is 10 s. The force, the contact law and the length of
+the ramp differ between runs. They illustrate distinct regimes and cannot
+isolate the effect of a single parameter.
+
+Agent against an agent
+^^^^^^^^^^^^^^^^^^^^^^
+
+The two runs use the same initial state and loads from
+``AgentDynamics_wall_supported_pair.xml``. Each defaults to 15 s.
+
+* Agents 0 and 1 start against the upper wall with a 75 N load each.
+  Agent 0 is the control. Its starting position at x = 2.735 m leaves
+  room for the rolling agent to pass without changing partners.
+  The wall reaction on agent 1 must exceed 20 N. Its centre must stay
+  within 1 mm of (2.2, 0.849) m, its inclination within 0.25 degrees of
+  the initial angle and its speed below 5 mm/s.
+* Agent 2 starts at (2.0, 0.54) m with horizontal speed 0.044 m/s and a
+  constant 0.8 N load towards the wall. It receives no horizontal drive
+  or imposed torque. The floor damping rate is 0.001 per second.
+  The first second of sliding checks the analytic approach including
+  the XML restarts. Angular damping rates are 250 per second for the
+  supports, 60 for sliding and 0.23 for rolling on the moving agent.
+* Check the entire trajectory. Horizontal speed must exceed the absolute
+  vertical speed and the agent must advance at least 25 cm after the
+  first second. Sliding allows less than one degree of rotation. Rolling
+  requires a forward turn of at least 90 degrees.
+* The first recorded contact must occur between 1 and 2 s. From that point
+  through the final output, at least 90% of frames must contain contact.
+  Consecutive contact times must be at most 0.7 s apart. On each frame
+  without contact after the first second, check all 25 disk pairs. The
+  clearance must be less than 1 mm and there must be no missed overlap.
+  Contact with agent 0 or a wall by agent 2 fails the test.
+
+The wall reaction is an external force. Separate tests of linear and
+angular momentum use a free pair in a temporary directory with a common
+damping rate of 2 per second. They leave the movie frames intact.
+
+Contact measurements
+^^^^^^^^^^^^^^^^^^^^
+
+The tests use the actual number of frames. Adjusting ``Ndt`` changes the
+observed interval. Ensure the agent has space to complete that interval
+before reaching another wall or agent. A run must still be long enough
+to demonstrate the expected displacement or rotation.
+
+The tests match ``AgentDynamics`` and ``AgentInteractions`` at 0.1 s intervals.
+Every reported disk contact contributes one row to ``inputCSV/contact.csv``.
+Frames without contact have no slip measurement. Simultaneous contacts
+are retained separately and count as a single frame for contact coverage.
+
 Reconstruct the common contact point
 :math:`C` at half overlap, using the rotated disk offsets. With unit
 normal :math:`n` towards the first agent and :math:`t = z \times n`, define
@@ -140,28 +179,22 @@ normal :math:`n` towards the first agent and :math:`t = z \times n`, define
    b_k = \omega_k (C - G_k) \cdot n, \qquad
    s = u + b_i - b_j.
 
-Require positive overlap, :math:`u>0.01` m/s and a normal force above
-0.2 N for pairs or 5 N at the inclined wall. The pair threshold is a
-quarter of the applied load.
+Require positive overlap and compressive force at every sampled contact.
+At least 95% must exceed 0.2 N for pairs or 5 N for the ramp. The relative
+translation must exceed 5 mm/s. The columns ``translation``, ``rotation`` and
+``slip`` store :math:`u`, :math:`|b_i|+|b_j|` and :math:`s` in m/s.
 
-* **Sliding** uses :math:`\mu=0.005` and zero tangential damping.
-  Limit the rotational contribution :math:`(|b_i|+|b_j|)/u` to 5%.
-  Friction must oppose slip at the Coulomb limit at every output.
-* **Rolling** uses :math:`\mu=0.8` and tangential damping of 13000 N s/m.
-  Limit residual slip :math:`|s|/u` to 1%. Require relative spin above
-  0.02 rad/s in magnitude. For pairs, compare tangential force with the
-  sum of the spring and viscous forces clipped to the Coulomb limit
-  (absolute tolerance 0.002 N). At least 95% of samples must stay below
-  95% of that limit. On these samples the root mean square elastic force
-  must exceed 0.1 N.
+* **Sliding** limits :math:`(|b_i|+|b_j|)/u` to 5%. Friction must oppose
+  slip at the Coulomb limit. The wall test checks every contact. For a
+  pair the ratio must pass at least 95% of the time and the ratio of
+  sums must also pass.
+* **Rolling** requires :math:`|s|/u < 0.01` on at least 95% of contacts
+  and :math:`\sum |s| / \sum u < 0.01` including the peaks. Relative spin
+  must exceed 0.02 rad/s in magnitude. Check the spring force against
+  the saved displacement after accounting for viscous force and the
+  Coulomb limit. Require an elastic force above 0.1 N at each wall
+  sample or in root mean square for sticking pair contacts.
 
-A change of disk can briefly exceed the sliding or rolling ratio.
-For pairs, require the bound at 95% or more of all outputs during contact
-and also for the ratio of sums over all those outputs. The second check
-includes every peak. For inclined walls, retain the bounds at every
-output, including the 0.1 N minimum elastic force in rolling.
-
-Each of these four scenarios writes ``inputCSV/contact.csv`` in SI units.
-The columns ``translation``, ``rotation`` and ``slip`` store :math:`u`,
-:math:`|b_i|+|b_j|` and :math:`s`. These outputs cannot resolve all
-transients between consecutive calls.
+These checks resolve the output time scale. The damped normal force
+can reverse sign briefly during unloading between samples. Quantifying
+such events requires recording every mechanical step (5 microseconds).

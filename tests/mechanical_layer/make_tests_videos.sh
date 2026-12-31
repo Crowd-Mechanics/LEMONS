@@ -3,6 +3,7 @@ set -euo pipefail
 shopt -s nullglob
 
 cd "$(dirname "$0")"
+# Ask for a path only if FFmpeg is missing and the terminal is interactive.
 FFMPEG_BIN="${FFMPEG_BIN:-$(command -v ffmpeg || true)}"
 if [[ -z "$FFMPEG_BIN" && -t 0 ]]; then
 	read -r -p "Path to ffmpeg: " FFMPEG_BIN
@@ -19,8 +20,9 @@ status=0
 for dir in test_*/; do
 	dir="${dir%/}"
 	[[ -f "$dir/test.py" && -f "$dir/run_video.py" ]] || continue
+	# In batch mode reject stale XML if pytest failed before starting the simulation.
 	first="$dir/inputXML/AgentDynamics input t=0.0.xml"
-	if [[ ! -s "$first" || ( -e "$output/started" && ! "$first" -nt "$output/started" ) ]]; then
+	if [[ ! -s "$first" || ( -e "$output/results.txt" && ! "$first" -nt "$output/results.txt" ) ]]; then
 		echo "No current simulation frames for $dir." >&2
 		status=1
 		continue

@@ -30,6 +30,7 @@
 #include <sys/stat.h>
 
 #include <array>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <set>
@@ -422,6 +423,16 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
             double2 fnij_elastic = k_n * h * n_ij;
             double2 fnij_viscous = -Gamma_n * vortho_ij;
             double2 fnij = fnij_elastic + fnij_viscous;
+            // Enforce unilateral contact during unloading.
+            // -> If their is unloading (i.e. the normal force is oriented in the opposite direction of the normal vector)
+            // Then, the normal force should be set to zero
+            // because otherwise it would be an attraction force which is not in the scope of this model.
+            if ((fnij % n_ij) <= 0.)
+            {
+                slip.erase({cpt_shape, cpt_shape_neigh});
+                interactionsOutput.erase({cpt_shape, cpt_shape_neigh});
+                continue;
+            }
             fortho = fortho + fnij;
             if (!interactionsOutput.contains({cpt_shape_neigh, cpt_shape}))
                 interactionsOutput[{cpt_shape, cpt_shape_neigh}][FORCE_ORTHO] = fnij;
@@ -469,7 +480,7 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
     for (vector<double2> const& wall_it : listObstacles)
     {
         int iwall = 0;
-        for (auto it = wall_it.begin(); next(it) != wall_it.end(); ++it)
+        for (auto it = wall_it.begin(); next(it) != wall_it.end(); ++it, ++iwall)
         {
             auto [distance, closestPoint] = get_distance_to_wall_and_closest_point(*it, *(next(it)), posshape);
             double h = radius[cpt_shape] - distance;
@@ -520,6 +531,14 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
                 double2 fniw_elastic = k_n_wall * h * n_iw;
                 double2 fniw_viscous = -Gamma_n_wall * vortho_iw;
                 double2 fniw = fniw_elastic + fniw_viscous;
+
+                // Enforce unilateral contact during unloading.
+                if ((fniw % n_iw) <= 0.)
+                {
+                    slip_wall.erase({cpt_shape, iobs, iwall});
+                    interactionsOutputWall.erase({cpt_shape, iobs, iwall});
+                    continue;
+                }
                 fortho = fortho + fniw;
                 interactionsOutputWall[{cpt_shape, iobs, iwall}][FORCE_ORTHO] = fniw;
 
@@ -557,7 +576,6 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
                     interactionsOutputWall.erase({cpt_shape, iobs, iwall});
                 }
             }
-            iwall++;
         }
         iobs++;
     }
@@ -706,6 +724,8 @@ void MechanicalLayer::generateInteractionsOutputFile(const string& interactionsF
 {
     if (!exists.first && !exists.second)
     {
+        // The next call reads this file. Do not restore a released tangential spring.
+        std::filesystem::remove(interactionsFile);
         return;
     }
 
