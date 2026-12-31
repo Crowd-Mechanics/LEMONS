@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <limits>
 #include <vector>
 
 #include "../3rdparty/tinyxml/tinyxml2.h"
@@ -424,6 +425,8 @@ void generateDynamicsOutputFile(const std::string& dynamicsFile)
     inputDoc.LoadFile((dynamicsFile).data());
     ofstream outputDoc;
     outputDoc.open(dynamicsFile);
+    // The next call reads this state back. Rounding can open a loaded contact.
+    outputDoc.precision(std::numeric_limits<double>::max_digits10);
 
     outputDoc << R"(<?xml version="1.0" encoding="utf-8"?>)" << endl;
     //  Read the Agents block

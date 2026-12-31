@@ -65,6 +65,7 @@ build/
 /tutorials/mechanical_layer/push_Feldmann/Wed_03_m_wiW_row4_14_w_s_b_p_n_u/plots/
 /tutorials/mechanical_layer/push_Feldmann/Wed_03_m_wiW_row4_14_w_s_b_p_n_u/dynamic/AgentInteractions.xml
 
+/tests/mechanical_layer/movies/review.*/
 /tests/mechanical_layer/test_push_agent_agent/inputCSV/
 /tests/mechanical_layer/test_push_agent_agent/inputXML/
 /tests/mechanical_layer/test_push_agent_agent/outputXML/

@@ -114,7 +114,7 @@ To work on the C++ part, you need a working C++ toolchain. On macOS this include
 
       ./make_tests_videos.sh
 
-   The generated videos are stored in ``/test/mechanical_layer/movies/``.
+   Each export creates a new ``tests/mechanical_layer/movies/review.*`` directory.
 
 .. _continuous-integration:
 

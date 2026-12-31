@@ -1,12 +1,4 @@
-"""
-Tests the Coulomb friction interaction between an agent and a wall as the agent slides.
-
-Tests cover:
-    - Time and position continuity
-    - Near-zero angular velocity (omega), constant orientation (theta)
-    - Velocity along the x-axis should be positive during the core simulation
-    - Velocity along the y-axis should be either near zero or negative during the core simulation
-"""
+"""Check near-pure sliding of a five-disk agent along the inclined wall."""
 
 # Copyright  2025  Institute of Light and Matter, CNRS UMR 5306, University Claude Bernard Lyon 1
 # Contributors: Oscar DUFOUR, Maxime STAPELLE, Alexandre NICOLAS
@@ -50,10 +42,6 @@ MAX_SPATIAL_JUMP = 1
 VX_TOL = 1e-2
 #: Maximum allowed velocity along y during core simulation (m/s).
 VY_TOL = 1e-2
-#: Tolerance for near-zero angular velocities of all agents during the whole simulation (rad/s).
-OMEGA_CONTACT_TOL = 0.5
-#: Maximum allowed range for orientation (theta) of all agents during the whole simulation (radians).
-DELTA_THETA_CONTACT_TOL = 0.5  # radians
 
 
 @pytest.fixture(scope="session")
@@ -114,34 +102,31 @@ def test_time_and_position_continuity(df: pd.DataFrame) -> None:
     assert not violations_big_jump, f"Large spatial jumps: {violations_big_jump}"
 
 
-def test_omega_near_zero_and_theta_near_constant(df: pd.DataFrame) -> None:
+def test_near_pure_sliding(contacts: pd.DataFrame) -> None:
     """
-    Near-zero angular velocity and near constant orientation for all agents.
+    Limit the combined rotational speeds to 5% of the relative translation.
 
     Parameters
     ----------
-    df : pd.DataFrame
-        DataFrame containing all time series.
+    contacts : pd.DataFrame
+        Signed tangential velocities and absolute rotational contributions.
     """
-    required_cols = {"ID", "omega", "theta"}
-    missing = required_cols - set(df.columns)
-    assert not missing, f"Missing expected columns: {missing}"
+    fraction = contacts["rotation"] / contacts["translation"]
+    assert (fraction < 0.05).all(), fraction
+    assert (contacts["slip"] > 0).all()
 
-    violations_omega: list[tuple[int, float]] = []
-    violations_theta: list[tuple[int, float]] = []
 
-    for agent_id, g in df.groupby("ID"):
-        max_abs_omega = float(g["omega"].abs().max())
-        if max_abs_omega > OMEGA_CONTACT_TOL:
-            violations_omega.append((agent_id, max_abs_omega))
+def test_sliding_friction(contacts: pd.DataFrame) -> None:
+    """
+    Require nonzero Coulomb friction opposing slip at every sample.
 
-        theta = g["theta"].to_numpy()
-        theta_range = float(theta.max() - theta.min())
-        if theta_range > DELTA_THETA_CONTACT_TOL:
-            violations_theta.append((agent_id, theta_range))
-
-    assert not violations_omega, f"omega not ~0 for some agents: {violations_omega}"
-    assert not violations_theta, f"theta not constant for some agents: {violations_theta}"
+    Parameters
+    ----------
+    contacts : pd.DataFrame
+        Contact forces and relative tangential speeds in SI units.
+    """
+    assert (contacts["tangential"] * contacts["slip"] < 0).all()
+    np.testing.assert_allclose(contacts["tangential"], -contacts["limit"], rtol=1e-4)
 
 
 def test_velocity_signs_during_core(df: pd.DataFrame) -> None:
@@ -166,7 +151,7 @@ def test_velocity_signs_during_core(df: pd.DataFrame) -> None:
     core = g[(g["t"] >= t_min + 0.1 * (t_max - t_min)) & (g["t"] <= t_min + 0.9 * (t_max - t_min))]
     assert not core.empty, "Core simulation window is empty"
 
-    bad_vx = core[core["vx"] <= -VX_TOL]
+    bad_vx = core[core["vx"] <= VX_TOL]
     if not bad_vx.empty:
         raise AssertionError(f"Non-positive vx during core:\n{bad_vx[['t', 'vx']]}")
 

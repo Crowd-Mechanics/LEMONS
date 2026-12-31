@@ -1,122 +1,94 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s nullglob
 
-# Get the absolute path to current directory
-root_dir="$(pwd)"
-
-build_dir="../../src/mechanical_layer/build"
-
-# Check that build directory exists and is not empty
-if [[ ! -d "$build_dir" ]]; then
-	echo "Error: build directory '$build_dir' does not exist."
-	exit 1
+if [[ $# -gt 1 || ( $# -eq 1 && ${1:-} != --videos ) ]]; then
+	echo "Usage: $0 [--videos]" >&2
+	exit 2
 fi
 
-# Portable "is directory empty?" check (works on macOS + Linux)
-if [[ -z "$(ls -A "$build_dir" 2>/dev/null || true)" ]]; then
-	echo "Error: build directory '$build_dir' is empty."
-	exit 1
-fi
+cd "$(dirname "$0")"
+build_dir="$PWD/../../src/mechanical_layer/build"
+os="$(uname -s)"
 
-# Detect OS: macOS vs Linux
-os_type="unknown"
-case "$(uname -s)" in
-Darwin) os_type="macos" ;;
-Linux) os_type="linux" ;;
+# Check the native CMake library before launching any tests.
+case "$os" in
+Linux)
+	library="libCrowdMechanics.so"
+	alternate="libCrowdMechanics.dylib"
+	;;
+Darwin)
+	library="libCrowdMechanics.dylib"
+	alternate="libCrowdMechanics.so"
+	;;
+*)
+	echo "Unsupported operating system: $os" >&2
+	exit 1
+	;;
 esac
 
-if [[ "$os_type" == "unknown" ]]; then
-	echo "Error: unsupported or unknown OS (uname -s = '$(uname -s)')."
+if [[ ! -f "$build_dir/$library" ]]; then
+	echo "Missing $os library: $build_dir/$library" >&2
 	exit 1
 fi
+echo "Using $library on $os"
 
-echo "Detected OS: $os_type"
-
-# Portable in-place sed that works both on macOS and Linux:
-sed_inplace() {
-	local expr="$1"
-	local file="$2"
-
-	if [[ "$os_type" == "macos" ]]; then
-		sed -i '' -e "$expr" "$file"
-	else
-		sed -i -e "$expr" "$file"
+# Create an alias only if a driver requests the other name.
+link="$build_dir/$alternate"
+cleanup() {
+	if [[ -L "$link" && "$(readlink "$link")" == "$library" ]]; then
+		unlink "$link"
 	fi
 }
 
-# Directories to process
-search_dirs=("./")
-
-# Temporary backup directory
-backup_dir="$root_dir/.mech_backup"
-echo -e "\nBacking up files to: $backup_dir"
-rm -rf "$backup_dir"
-mkdir -p "$backup_dir"
-
-# Decide correct and wrong extensions depending on OS
-if [[ "$os_type" == "macos" ]]; then
-	correct_ext=".dylib"
-	wrong_ext=".so"
-else
-	correct_ext=".so"
-	wrong_ext=".dylib"
+if grep -Fq "$alternate" test_*/run_simulation.py </dev/null && [[ ! "$link" -ef "$build_dir/$library" ]]; then
+	if [[ -e "$link" || -L "$link" ]]; then
+		echo "Cannot create temporary alias: $link already exists." >&2
+		exit 1
+	fi
+	ln -s "$library" "$link"
+	trap cleanup EXIT
 fi
 
-# Find files containing libCrowdMechanics and fix extension
-for rel_dir in "${search_dirs[@]}"; do
-	dir_path="$root_dir/$rel_dir"
-	if [[ ! -d "$dir_path" ]]; then
-		echo "Skipping missing directory: $dir_path"
-		continue
-	fi
+# Keep running after failed assertions. A failing suite must still fail CI.
+if [[ ${1:-} == --videos ]]; then
+	mkdir -p movies
+	review="$(mktemp -d "$PWD/movies/review.XXXXXX")"
+	touch "$review/started"
+fi
 
-	# Iterate over regular files robustly (handles spaces/newlines)
-	while IFS= read -r -d '' file; do
-		# Only modify files that actually mention libCrowdMechanics
-		if ! grep -q "libCrowdMechanics" "$file" 2>/dev/null; then
-			continue
-		fi
-
-		# Backup original file (preserving relative path)
-		rel_path="${file#$root_dir/}"
-		backup_path="$backup_dir/$rel_path"
-		mkdir -p "$(dirname "$backup_path")"
-		cp -p "$file" "$backup_path"
-
-		# Replace wrong extension with correct one
-		sed_inplace "s/libCrowdMechanics${wrong_ext}/libCrowdMechanics${correct_ext}/g" "$file"
-	done < <(find "$dir_path" -type f -print0)
-done
-
-# Process each immediate subdirectory test_*/
+status=0
+summary=()
 for dir in test_*/; do
 	dir="${dir%/}"
-	if [[ -d "$dir" ]]; then
-		echo -e "\nProcessing directory: $dir"
-		cd "$root_dir/$dir" || {
-			echo "Cannot enter $dir"
-			exit 1
-		}
-
-		uv run pytest ./test.py -v
-
-		cd "$root_dir"
+	if [[ ! -f "$dir/test.py" ]]; then
+		# Ignore leftover directories, but report incomplete simulations.
+		if [[ -f "$dir/run_simulation.py" || -f "$dir/run_video.py" ]]; then
+			summary+=("ERROR $dir (missing test.py)")
+			status=1
+		fi
+		continue
+	fi
+	echo -e "\nProcessing directory: $dir"
+	if (cd "$dir" && uv run python -m pytest ./test.py -v); then
+		summary+=("PASS  $dir")
+	else
+		code=$?
+		[[ $code -ne 2 && $code -ne 130 ]] || exit "$code"
+		summary+=("FAIL  $dir (exit $code)")
+		status=1
 	fi
 done
 
-# Restore original files
-echo "Restoring original files..."
-for rel_dir in "${search_dirs[@]}"; do
-	src_dir="$backup_dir/$rel_dir"
-	if [[ -d "$src_dir" ]]; then
-		while IFS= read -r -d '' bfile; do
-			orig_path="$root_dir/$bfile"
-			mkdir -p "$(dirname "$orig_path")"
-			cp -p "$backup_dir/$bfile" "$orig_path"
-		done < <(cd "$backup_dir" && find "$rel_dir" -type f -print0)
-	fi
-done
+if [[ ${#summary[@]} -eq 0 ]]; then
+	echo "No mechanical scenarios found." >&2
+	exit 1
+fi
+if [[ ${1:-} == --videos ]]; then
+	printf '%s\n' "${summary[@]}" >"$review/results.txt"
+	./make_tests_videos.sh "$review" || status=1
+fi
 
-rm -rf "$backup_dir"
-
-echo -e "\nAll done."
+printf '\nMechanical tests\n'
+printf '%s\n' "${summary[@]}"
+exit "$status"

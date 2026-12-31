@@ -51,15 +51,15 @@ Agent rotating and relaxing
    :show-inheritance:
    :undoc-members:
 
-Agent rolling over other agents without sliding
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Near-pure rolling between two agents
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: test_tangential_spring_agent_agent.test
    :members:
    :show-inheritance:
    :undoc-members:
 
-Agent rolling over a wall without sliding
+Near-pure rolling along the inclined wall
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: test_tangential_spring_agent_wall.test

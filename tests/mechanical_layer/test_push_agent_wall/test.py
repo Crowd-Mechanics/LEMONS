@@ -2,6 +2,8 @@
 Tests the force orthogonal to the contact surface, representing a damped spring interaction between an agent and a wall.
 
 Tests cover:
+    - Off-axis angular impulse with and without a preloaded spring
+    - First rebound predicted by the damped normal spring
     - Time and position continuity for each agent
     - Constant y position during x-axis push
     - Constant orientation (theta) during push
@@ -34,7 +36,9 @@ Tests cover:
 # The fact that you are presently reading this means that you have had knowledge of the CeCILL-B license and that
 # you accept its terms.
 
+import math
 import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
@@ -42,6 +46,8 @@ import pandas as pd
 import pytest
 
 from configuration.backup import xml_to_Chaos
+
+from .contact_probe import KN, KT, OVERLAP, probe
 
 #: Tolerance for the constancy of the decisional time step used throughout the simulation (s).
 TIME_TOL = 1e-4
@@ -182,3 +188,64 @@ def test_stationary_phase(df: pd.DataFrame) -> None:
             violations_stationary.append((agent_id, max_vx, max_vy))
 
     assert not violations_stationary, f"Non-zero velocity in stationary phase: {violations_stationary}"
+
+
+def test_normal_rebound(df: pd.DataFrame) -> None:
+    """
+    Check the rebound velocity of the frontal disk against the damped oscillator.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Trajectory across the first impact and the subsequent free decay.
+    """
+    body = ET.parse("static/Agents.xml").find("Agent")
+    materials = ET.parse("static/Materials.xml")
+    law = materials.find(".//Contact[@Id1='concrete'][@Id2='human_naked']")
+    assert body is not None and law is not None
+    mass = float(body.attrib["Mass"])
+    damping = float(body.attrib["FloorDamping"])
+    compliance = 0.0
+    for name in ("human_naked", "concrete"):
+        material = materials.find(f".//Material[@Id='{name}']")
+        assert material is not None
+        young = float(material.attrib["YoungModulus"])
+        shear = float(material.attrib["ShearModulus"])
+        compliance += (4 * shear - young) / (4 * shear**2)
+
+    # The indentation returns to zero after one damped half-period.
+    alpha = 0.5 * (damping + float(law.attrib["GammaNormal"]) / mass)
+    duration = np.pi / np.sqrt(1 / (compliance * mass) - alpha**2)
+    # Floor drag acts both before and after contact. At 0.9 s the agent has separated.
+    t = 0.9
+    rebound = -1.5 * np.exp(-damping * (t - duration) - alpha * duration)
+    np.testing.assert_allclose(df.loc[df["t"] == t, "vx"].to_numpy(), [rebound], rtol=2e-3)
+
+
+@pytest.mark.parametrize(
+    ("angle", "preload"),
+    [(0.0, 0.0), (0.1, 0.0), (-0.1, 0.0), (0.1, 1e-5)],
+    ids=["centred", "normal", "mirrored", "normal_and_tangential"],
+)
+def test_off_axis_torque(tmp_path: Path, angle: float, preload: float) -> None:
+    """
+    Check the angular impulse from the two components of the contact force.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Isolated XML directory for one mechanical step.
+    angle : float
+        Initial inclination in radians, setting the normal force lever arm.
+    preload : float
+        Elastic extension in metres. With zero preload friction is disabled.
+    """
+    state, _ = probe(tmp_path, angle=angle, preload=preload, friction=0.8 if preload else 0.0)
+    # At rest, F = (-kn h, -kt xi) and GC joins the mass centre to the contact.
+    rx = 0.015 * math.cos(angle) + 0.131 - OVERLAP / 2
+    ry = 0.015 * math.sin(angle)
+    torque = ry * KN * OVERLAP - rx * KT * preload
+    vx, vy = map(float, state.attrib["Velocity"].split(","))
+    assert vx == pytest.approx(-KN * OVERLAP * 1e-6 / 90.72, rel=2e-5)
+    assert vy == pytest.approx(-KT * preload * 1e-6 / 90.72, rel=2e-5)
+    assert float(state.attrib["Omega"]) == pytest.approx(torque * 1e-6 / 1.91, rel=2e-5)

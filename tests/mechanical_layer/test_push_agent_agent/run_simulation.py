@@ -33,7 +33,7 @@ from shutil import copyfile
 
 # === Simulation Parameters ===
 dt = 0.1  # Time step for the decisional layer (matches "TimeStep" in Parameters.xml)
-Ndt = 50  # How many dt will be performed in total
+Ndt = 70  # How many dt will be performed in total
 
 # === Paths Setup ===
 outputPath = Path("outputXML/")  # Directory to store output XML files
@@ -51,7 +51,7 @@ copyfile("../initial_agent_dynamics_files/AgentDynamics_test_push_agent_agent.xm
 
 # === Loading the External Mechanics Library ===
 # Adjust filename for OS (.so for Linux, .dylib for macOS)
-Clibrary = ctypes.CDLL("../../../src/mechanical_layer/build/libCrowdMechanics.so")
+Clibrary = ctypes.CDLL("../../../src/mechanical_layer/build/libCrowdMechanics.dylib")
 
 agentDynamicsFilename = "AgentDynamics.xml"
 

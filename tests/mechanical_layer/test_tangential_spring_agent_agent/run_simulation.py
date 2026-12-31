@@ -1,4 +1,4 @@
-"""Test script for running the mechanical layer engine in a rolling without sliding agent agent scenario."""
+"""Run the wall-supported rolling test with three five-disk agents."""
 
 # Copyright  2025  Institute of Light and Matter, CNRS UMR 5306, University Claude Bernard Lyon 1
 # Contributors: Oscar DUFOUR, Maxime STAPELLE, Alexandre NICOLAS
@@ -33,7 +33,7 @@ from shutil import copyfile
 
 # === Simulation Parameters ===
 dt = 0.1  # Time step for the decisional layer (matches "TimeStep" in Parameters.xml)
-Ndt = 120  # How many dt will be performed in total
+Ndt = 150  # Twelve seconds with constant loads, including the approach.
 
 # === Paths Setup ===
 outputPath = Path("outputXML/")  # Directory to store output XML files
@@ -46,11 +46,11 @@ for file in list(inputPath.glob("*.xml")) + list(outputPath.glob("*.xml")) + lis
     os.remove(file)
 
 # Copy the initial agent dynamics file to the dynamic folder
-copyfile("../initial_agent_dynamics_files/AgentDynamics_test_tangential_spring_agent_agent.xml", "dynamic/AgentDynamics.xml")
+copyfile("../initial_agent_dynamics_files/AgentDynamics_wall_supported_pair.xml", "dynamic/AgentDynamics.xml")
 
 # === Loading the External Mechanics Library ===
 # Adjust filename for OS (.so for Linux, .dylib for macOS)
-Clibrary = ctypes.CDLL("../../../src/mechanical_layer/build/libCrowdMechanics.so")
+Clibrary = ctypes.CDLL("../../../src/mechanical_layer/build/libCrowdMechanics.dylib")
 
 agentDynamicsFilename = "AgentDynamics.xml"
 
@@ -66,6 +66,10 @@ nFiles = len(files)  # Number of configuration files to be passed
 FilesArray = ctypes.c_char_p * nFiles  # Create a ctypes array of string pointers
 filesInput = FilesArray(*files)  # Populate array with the XML file names
 
+# The engine writes kinematics only. Restore the same forces at each call.
+initial = ET.parse("dynamic/" + agentDynamicsFilename)
+loads = {agent.attrib["Id"]: agent.find("Dynamics") for agent in initial.findall("Agent")}
+
 # === Main Simulation Loop ===
 for t in range(Ndt):
     print("Looping the Crowd mechanics engine - t=%.1fs..." % (t * dt))
@@ -76,7 +80,7 @@ for t in range(Ndt):
     # 2. Call the external mechanics engine, passing in the list of required XML files
     if Clibrary.CrowdMechanics(filesInput) != 0:
         print("Crowd mechanics engine failed!")
-        exit(0)
+        raise SystemExit(1)
 
     # 3. Save the updated AgentDynamics output to results folder (can be used for analysis later)
     copyfile("dynamic/" + agentDynamicsFilename, str(outputPath) + rf"/AgentDynamics output t={(t + 1) * dt:.1f}.xml")
@@ -88,33 +92,14 @@ for t in range(Ndt):
         # If the AgentInteractions file does not exist, skip copying
         pass
 
-    # === Decision/Controller Layer for Next Step ===
-    # Read the output AgentDynamics XML as input for the next run.
-    # This is where you (or another program) can set new forces/moments for each agent for the next simulation step.
-    XMLtree = ET.parse("dynamic/" + agentDynamicsFilename)
-    agentsTree = XMLtree.getroot()
-
-    # -- Assign random forces/moments to each agent --
-    for agent in agentsTree.findall("Agent"):
-        # Create new <Dynamics> tag for the agent (as the output file doesn't have it)
-        dyn_elem = agent.find("Dynamics")
-        # If the Dynamics element does not exist, create it
-        if dyn_elem is None:
-            dyn_elem = ET.SubElement(agent, "Dynamics")
-
-        # look for ID attribute in agent tag
-        agent_id = agent.get("Id")
-        # is it is equal to 4, set the force and moment to specific values
-        if agent_id == "2":
-            dyn_elem.set("Fp", "120.0,40")
-            dyn_elem.set("Mp", "0.0")
-        if agent_id == "1" or agent_id == "0":
-            dyn_elem.set("Fp", "0.0,50.0")
-            dyn_elem.set("Mp", "0.0")
-
-    # Write the modified XML back, to be used in the next iteration
-    XMLtree.write("dynamic/" + agentDynamicsFilename)
-    # ================================================
+    # Keep the normal load constant. Agent 2 receives no horizontal drive.
+    tree = ET.parse("dynamic/" + agentDynamicsFilename)
+    for agent in tree.findall("Agent"):
+        load = loads[agent.attrib["Id"]]
+        if load is None:
+            raise ValueError("Missing initial loading conditions")
+        agent.append(load)
+    tree.write("dynamic/" + agentDynamicsFilename)
 
 # After all simulation steps are complete, print a final message.
 print(f"Loop terminated at t={Ndt * dt:.1f}s!")

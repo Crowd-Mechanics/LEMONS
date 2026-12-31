@@ -8,7 +8,7 @@
     <Binary>
         <Contact Id1="concrete" Id2="concrete" GammaNormal="0.0" GammaTangential="0.0" KineticFriction="0.0"/>
         <Contact Id1="concrete" Id2="human_clothes" GammaNormal="0.0" GammaTangential="0.0" KineticFriction="0.0"/>
-        <Contact Id1="concrete" Id2="human_naked" GammaNormal="1.30e+04" GammaTangential="10" KineticFriction="0.01"/>
+        <Contact Id1="concrete" Id2="human_naked" GammaNormal="1.30e+04" GammaTangential="0.0" KineticFriction="0.005"/>
         <Contact Id1="human_clothes" Id2="human_clothes" GammaNormal="0.0" GammaTangential="0.0" KineticFriction="0.0"/>
         <Contact Id1="human_clothes" Id2="human_naked" GammaNormal="0.0" GammaTangential="0.0" KineticFriction="0.0"/>
         <Contact Id1="human_naked" Id2="human_naked" GammaNormal="0.0" GammaTangential="0.0" KineticFriction="0.0"/>

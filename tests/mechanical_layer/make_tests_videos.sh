@@ -1,53 +1,38 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-# Set on the shell option nullglob any glob pattern (like  *.txt) that does not match any files expands to an empty string instead of staying as the literal pattern.
 shopt -s nullglob
 
-# Ask user for ffmpeg path (allow empty to use PATH)
-read -r -p "Enter the full path to ffmpeg (or leave empty to use ffmpeg from PATH): " FFMPEG_BIN
-
-if [[ -z "${FFMPEG_BIN}" ]]; then
-	FFMPEG_BIN="$(command -v ffmpeg || true)"
+cd "$(dirname "$0")"
+FFMPEG_BIN="${FFMPEG_BIN:-$(command -v ffmpeg || true)}"
+if [[ -z "$FFMPEG_BIN" && -t 0 ]]; then
+	read -r -p "Path to ffmpeg: " FFMPEG_BIN
 fi
-
-if [[ -z "${FFMPEG_BIN}" || ! -x "${FFMPEG_BIN}" ]]; then
-	echo "Error: ffmpeg not found/executable. Got: '${FFMPEG_BIN:-<empty>}'"
+if [[ ! -x "$FFMPEG_BIN" ]]; then
+	echo "Error: set FFMPEG_BIN to the full path of ffmpeg." >&2
 	exit 1
 fi
 
-# Get the absolute path to current directory
-root_dir="$(pwd)"
-
-# Ensure movies directory exists
-mkdir -p "$root_dir/movies"
-
-# Remove all .mov files in ./movies/ (does nothing if none exist)
-echo "Cleaning $root_dir/movies/"
-find "$root_dir/movies" -maxdepth 1 -type f -name '*.mov' -exec rm -f {} +
-
-# Process each immediate subdirectory test_*/
+# Preserve reference movies and keep each review separate from previous runs.
+mkdir -p movies
+output="${1:-$(mktemp -d "$PWD/movies/review.XXXXXX")}"
+status=0
 for dir in test_*/; do
 	dir="${dir%/}"
-
-	if [[ ! -d "$dir" ]]; then
+	[[ -f "$dir/test.py" && -f "$dir/run_video.py" ]] || continue
+	first="$dir/inputXML/AgentDynamics input t=0.0.xml"
+	if [[ ! -s "$first" || ( -e "$output/started" && ! "$first" -nt "$output/started" ) ]]; then
+		echo "No current simulation frames for $dir." >&2
+		status=1
 		continue
 	fi
 
-	echo -e "\nProcessing directory: $dir"
-	uv run python "$root_dir/$dir/run_video.py" --ffmpeg="$FFMPEG_BIN"
-
-	# Copy first .mov video from ./directory/movies/ to ./movies/
-	movie_dir="$root_dir/$dir/movies"
-	if [[ -d "$movie_dir" ]]; then
-		mov_file="$(find "$movie_dir" -maxdepth 1 -type f -name '*.mov' -print -quit)"
-		if [[ -n "$mov_file" ]]; then
-			cp -p "$mov_file" "$root_dir/movies/"
-			echo -e "\nCopied $(basename "$mov_file") from $movie_dir to $root_dir/movies/"
-		else
-			echo -e "\nNo .mov file found in $movie_dir"
-		fi
+	echo -e "\nRendering $dir"
+	if ! MPLBACKEND=Agg uv run python "$dir/run_video.py" --ffmpeg="$FFMPEG_BIN" --output-dir="$output" ||
+		[[ ! -s "$output/$dir.mov" ]]; then
+		echo "Video export failed for $dir." >&2
+		status=1
 	fi
 done
 
-echo -e "\nAll done."
+echo "Videos: $output"
+exit "$status"

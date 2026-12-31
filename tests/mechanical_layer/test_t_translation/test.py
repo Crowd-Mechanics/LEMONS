@@ -1,7 +1,8 @@
 """
-Tests the behaviour as an agent rotates and gradually relaxes to a stationary state (no motion), due to the fluid-like torque.
+Check the free translation of one five-disk agent.
 
 Tests cover:
+    - Exponential decay of the free velocity
     - Time and position continuity
     - Angular velocity (omega) near zero during the whole simulation
     - Translational velocity vx positive or near zero during the whole simulation
@@ -36,6 +37,7 @@ Tests cover:
 # you accept its terms.
 
 import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
@@ -221,3 +223,20 @@ def test_stationary_phase(df: pd.DataFrame) -> None:
     assert not violations_theta, f"theta not constant in stationary phase: {violations_theta}"
     assert not violations_vel, f"vx or vy not ~0 in stationary phase: {violations_vel}"
     assert not violations_omega, f"omega not ~0 in stationary phase: {violations_omega}"
+
+
+def test_exponential_translation(df: pd.DataFrame) -> None:
+    """
+    Check the unforced translation against the exact exponential relaxation.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Recorded positions, angles and velocities.
+    """
+    agent = ET.parse("static/Agents.xml").find("Agent")
+    assert agent is not None
+    rate = float(agent.attrib["FloorDamping"])
+    times = np.arange(55) / 10
+    np.testing.assert_allclose(df["t"], times, atol=1e-8)
+    np.testing.assert_allclose(df["vx"], 1.5 * np.exp(-rate * times), atol=5e-6, rtol=2e-5)

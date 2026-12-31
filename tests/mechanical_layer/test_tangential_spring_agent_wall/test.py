@@ -1,10 +1,4 @@
-"""
-Tests the force tangential to the contact surface, representing a damped spring interaction between an agent and a wall.
-
-Tests cover:
-    - Time and position continuity
-    - Positive or near zero angular velocity (omega) during the whole simulation
-"""
+"""Check near-pure rolling of a five-disk agent along the inclined wall."""
 
 # Copyright  2025  Institute of Light and Matter, CNRS UMR 5306, University Claude Bernard Lyon 1
 # Contributors: Oscar DUFOUR, Maxime STAPELLE, Alexandre NICOLAS
@@ -44,8 +38,6 @@ from configuration.backup import xml_to_Chaos
 TIME_TOL = 1e-4
 #: Maximum allowed spatial jump (m) between consecutive time steps for the agent.
 MAX_SPATIAL_JUMP = 1
-#: Tolerance for the positivity of the angular velocity (rad/s) during the whole simulation.
-OMEGA_CONTACT_TOL = 0.1
 
 
 @pytest.fixture(scope="session")
@@ -106,24 +98,32 @@ def test_time_and_position_continuity(df: pd.DataFrame) -> None:
     assert not violations_big_jump, f"Large spatial jumps: {violations_big_jump}"
 
 
-def test_omega_positive_or_near_zero(df: pd.DataFrame) -> None:
+def test_near_pure_rolling(contacts: pd.DataFrame) -> None:
     """
-    Angular velocity should be positive or near zero for all agents over the whole simulation.
+    Require relative rotation with less than 1% residual tangential slip.
 
     Parameters
     ----------
-    df : pd.DataFrame
-        DataFrame containing all time series.
+    contacts : pd.DataFrame
+        Relative contact speeds and spin in SI units.
     """
-    required_cols = {"ID", "omega"}
-    missing = required_cols - set(df.columns)
-    assert not missing, f"Missing expected columns: {missing}"
+    ratio = contacts["slip"].abs() / contacts["translation"]
+    assert (ratio < 0.01).all(), ratio
+    assert (contacts["relative_spin"].abs() > 0.02).all(), contacts["relative_spin"]
 
-    violations: list[tuple[int, float]] = []
 
-    for agent_id, g in df.groupby("ID"):
-        omega = g["omega"].to_numpy()
-        if np.any(omega < -OMEGA_CONTACT_TOL):
-            violations.append((agent_id, float(omega.min())))
+def test_loaded_tangential_spring(contacts: pd.DataFrame) -> None:
+    """
+    Require an unsaturated spring carrying a measurable elastic force.
 
-    assert not violations, f"omega has significantly negative values: {violations}"
+    Parameters
+    ----------
+    contacts : pd.DataFrame
+        Tangential forces and spring extensions in SI units.
+    """
+    force = contacts["tangential"]
+    elastic = force - contacts["viscous"]
+    assert (force.abs() < 0.95 * contacts["limit"]).all()
+    assert (elastic.abs() > 0.1).all()
+    # The XML rounds positions, velocities and angular rates to six significant digits.
+    np.testing.assert_allclose(elastic, contacts["trial_spring"], atol=0.02)
