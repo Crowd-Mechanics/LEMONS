@@ -254,13 +254,13 @@ def _sample(time: float, bodies: list[ET.Element], states: list[ET.Element], con
     # With t = z cross n, (omega cross GC) dot t = omega * (GC dot n).
     u = _vector(first, "Velocity") @ tangent
     omega = float(first.attrib["Omega"])
-    spin_i = omega * ((point - _vector(first, "Position")) @ normal)
+    spin_i = omega * float((point - _vector(first, "Position")) @ normal)
     spin_j = 0.0
     if pair:
         second = states[1]
         u -= _vector(second, "Velocity") @ tangent
         other_omega = float(second.attrib["Omega"])
-        spin_j = other_omega * ((point - _vector(second, "Position")) @ normal)
+        spin_j = other_omega * float((point - _vector(second, "Position")) @ normal)
         omega -= other_omega
 
     fn, ft = _vector(contact, "Fn"), _vector(contact, "Ft")
