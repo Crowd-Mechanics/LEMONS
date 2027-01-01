@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Agents>
     <Agent Id="0">
-        <Kinematics Position="0.3313999889999,1.1599517470568" Velocity="0.24346030243545,-0.056807403901605" Theta="-0.348039901438464" Omega="0.0"/>
+        <Kinematics Position="0.3313999889999,1.1599315651341" Velocity="0.24346030243545,-0.056807403901605" Theta="-0.334073462262872" Omega="0.0"/>
         <Dynamics Fp="35.119960160655,48.282722565262" Mp="0.0"/>
     </Agent>
 </Agents>

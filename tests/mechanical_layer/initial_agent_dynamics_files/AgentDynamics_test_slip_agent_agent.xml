@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Agents>
     <Agent Id="0">
-        <Kinematics Position="2.72,0.857" Velocity="0,0" Theta="1.57079632679" Omega="0.0"/>
-        <Dynamics Fp="0,50" Mp="0.0"/>
+        <Kinematics Position="2.735,0.857" Velocity="0.00,0.00" Theta="1.57" Omega="0.00"/>
+        <Dynamics Fp="0.00,75.00" Mp="0.00"/>
     </Agent>
     <Agent Id="1">
-        <Kinematics Position="2.15,0.720" Velocity="0,0" Theta="-1.57079632679" Omega="0.0"/>
-        <Dynamics Fp="0,-15" Mp="0.0"/>
+        <Kinematics Position="2.2,0.849" Velocity="0.00,0.00" Theta="1.57" Omega="0.00"/>
+        <Dynamics Fp="0.00,75.00" Mp="0.00"/>
     </Agent>
     <Agent Id="2">
-        <Kinematics Position="2.15,0.462" Velocity="0.04,0" Theta="1.57079632679" Omega="0.0"/>
-        <Dynamics Fp="3.6288,15" Mp="0.0"/>
+        <Kinematics Position="2.0,0.540" Velocity="0.044,0.000" Theta="0.00" Omega="0.00"/>
+        <Dynamics Fp="0.00,0.800" Mp="0.00"/>
     </Agent>
 </Agents>

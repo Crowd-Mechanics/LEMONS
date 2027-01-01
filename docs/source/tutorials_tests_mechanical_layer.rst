@@ -127,7 +127,7 @@ Agent against an agent
 ^^^^^^^^^^^^^^^^^^^^^^
 
 The two runs use the same initial state and loads from
-``AgentDynamics_wall_supported_pair.xml``. Each defaults to 15 s.
+``AgentDynamics_test_slip_agent_agent.xml``. Each defaults to 15 s.
 
 * Agents 0 and 1 start against the upper wall with a 75 N load each.
   Agent 0 is the control. Its starting position at x = 2.735 m leaves

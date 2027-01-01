@@ -46,7 +46,7 @@ for file in list(inputPath.glob("*.xml")) + list(outputPath.glob("*.xml")) + lis
     os.remove(file)
 
 # Copy the initial agent dynamics file to the dynamic folder
-copyfile("../initial_agent_dynamics_files/AgentDynamics_wall_supported_pair.xml", "dynamic/AgentDynamics.xml")
+copyfile("../initial_agent_dynamics_files/AgentDynamics_test_slip_agent_agent.xml", "dynamic/AgentDynamics.xml")
 
 # === Loading the External Mechanics Library ===
 # Adjust filename for OS (.so for Linux, .dylib for macOS)

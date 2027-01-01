@@ -166,7 +166,7 @@ def test_pair_angular_momentum(free_pair: pd.DataFrame) -> None:
     """
     angular = np.zeros(10)
     driving = np.zeros(10)
-    for agent, mass, inertia, fx, fy in [(1, 72.57, 1.39, 0, -15), (2, 45.36, 0.52, 3.6288, 15)]:
+    for agent, mass, inertia, fx, fy in [(1, 72.57, 1.39, 0, -15), (2, 45.36, 0.52, 3.0, 12)]:
         g = free_pair[free_pair["ID"] == agent]
         x = g["x"].to_numpy() - 2.15
         y = g["y"].to_numpy() - 0.720

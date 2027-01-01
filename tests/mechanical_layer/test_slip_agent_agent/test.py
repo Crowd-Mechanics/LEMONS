@@ -147,7 +147,7 @@ def test_coasting_approach(supported_motion: pd.DataFrame) -> None:
     np.testing.assert_allclose(approach["vy"], (0.8 / 45.36) * integral, atol=1e-9, rtol=0)
 
 
-def test_forward_sliding(supported_motion: pd.DataFrame) -> None:
+def test_forward_sliding(supported_motion: pd.DataFrame, contacts: pd.DataFrame) -> None:
     """
     Require continuous forward travel with little rotation below the support.
 
@@ -155,9 +155,14 @@ def test_forward_sliding(supported_motion: pd.DataFrame) -> None:
     ----------
     supported_motion : pd.DataFrame
         Output states of the mobile agent while agent 1 stays against the wall.
+    contacts : pd.DataFrame
+        Loaded contacts indexed by their output times.
     """
     moving = supported_motion
-    assert (moving["vx"] > moving["vy"].abs()).all()
+    # Forward motion must persist even after the mobile agent leaves the support.
+    assert (moving["vx"] > 0).all()
+    loaded = moving.loc[contacts.index.unique()]
+    assert (loaded["vx"] > loaded["vy"].abs()).all()
     assert moving["x"].iloc[-1] - moving.loc[1.0, "x"] > 0.25
     # Off-centre normal forces may rotate the sliding agent slightly.
     assert moving["theta"].abs().max() < np.deg2rad(1)

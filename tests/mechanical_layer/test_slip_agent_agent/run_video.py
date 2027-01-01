@@ -32,7 +32,6 @@ import subprocess
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import numpy as np
 
 import configuration.backup.dict_to_xml_and_reverse as fun_xml  # For converting XML to dictionary and vice versa
 from configuration.models.crowd import create_agents_from_dynamic_static_geometry_parameters  # For creating agents based on XML data
@@ -99,12 +98,17 @@ for t in range(Ndt):
     fig.set_size_inches(10, 6)
     # Keep both supported agents and the complete path of agent 2 in a fixed view (cm).
     ax.set(xlim=(173, 302), ylim=(30, 103))
-    # Display the orientation of the propulsion force of the first agent as an arrow on the plot.
-    pose = dynamic_dict["Agents"]["Agent2"]["Kinematics"]
-    x, y = pose["Position"]
-    theta = np.arctan2(pose["Velocity"][1], pose["Velocity"][0])  # Angle of the velocity vector
-    ax.arrow(100 * x, 100 * y, 10 * math.cos(theta), 10 * math.sin(theta), head_width=2, head_length=3, fc="black", ec="black")
-    ax.text(100 * x + 10 * math.cos(theta), 100 * y + 10 * math.sin(theta), "Fp", fontsize=12, color="black", ha="left", va="bottom")
+    # Draw the direction of the applied force. XML positions are in m, axes in cm.
+    agent = dynamic_dict["Agents"]["Agent2"]
+    x, y = agent["Kinematics"]["Position"]
+    fx, fy = agent["Dynamics"]["Fp"]
+    force = math.hypot(fx, fy)
+    if force > 0:
+        length = 12.0  # Fixed length in cm. Only the force direction is shown.
+        tip = (100 * x + length * fx / force, 100 * y + length * fy / force)
+        style = {"arrowstyle": "-|>", "color": "black", "lw": 2.5, "shrinkA": 0, "shrinkB": 0}
+        ax.annotate("", xy=tip, xytext=(100 * x, 100 * y), arrowprops=style, zorder=5)
+        ax.annotate(r"$F_p$", xy=tip, xytext=(6, 0), textcoords="offset points", fontsize=16, va="center", zorder=5)
     fig.tight_layout()
     fig.savefig(plotsPath / rf"crowd2D_t={t:d}.png", dpi=160, format="png")
     plt.close(fig)
