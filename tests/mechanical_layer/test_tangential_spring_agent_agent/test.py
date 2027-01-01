@@ -1,10 +1,4 @@
-"""
-Tests the force tangential to the contact surface, representing a damped spring interaction between two agents.
-
-Tests cover:
-    - Time and position continuity
-    - Positive or near zero angular velocity (omega) during the whole simulation
-"""
+"""Check near-pure rolling past a five-disk agent supported by the upper wall."""
 
 # Copyright  2025  Institute of Light and Matter, CNRS UMR 5306, University Claude Bernard Lyon 1
 # Contributors: Oscar DUFOUR, Maxime STAPELLE, Alexandre NICOLAS
@@ -44,8 +38,6 @@ from configuration.backup import xml_to_Chaos
 TIME_TOL = 1e-4
 #: Maximum allowed spatial jump (m) between consecutive time steps for each agent.
 MAX_SPATIAL_JUMP = 1
-#: Tolerance for the positivity of the angular velocity (rad/s) during the whole simulation.
-OMEGA_CONTACT_TOL = 0.1
 
 
 @pytest.fixture(scope="session")
@@ -106,24 +98,82 @@ def test_time_and_position_continuity(df: pd.DataFrame) -> None:
     assert not violations_big_jump, f"Large spatial jumps: {violations_big_jump}"
 
 
-def test_omega_positive_or_near_zero(df: pd.DataFrame) -> None:
+def test_near_pure_rolling(contacts: pd.DataFrame) -> None:
     """
-    Angular velocity should be positive or near zero for all agents over the whole simulation.
+    Limit cumulative slip to 1% and check that low slip persists throughout the pass.
 
     Parameters
     ----------
-    df : pd.DataFrame
-        DataFrame containing all time series.
+    contacts : pd.DataFrame
+        Relative contact speeds and spin in SI units.
     """
-    required_cols = {"ID", "omega"}
-    missing = required_cols - set(df.columns)
-    assert not missing, f"Missing expected columns: {missing}"
+    ratio = contacts["slip"].abs() / contacts["translation"]
+    assert (ratio < 0.01).mean() >= 0.95, ratio
+    assert contacts["slip"].abs().sum() < 0.01 * contacts["translation"].sum()
+    assert (contacts["relative_spin"].abs() > 0.02).all(), contacts["relative_spin"]
+    assert contacts["moving_disk"].nunique() >= 3
 
-    violations: list[tuple[int, float]] = []
 
-    for agent_id, g in df.groupby("ID"):
-        omega = g["omega"].to_numpy()
-        if np.any(omega < -OMEGA_CONTACT_TOL):
-            violations.append((agent_id, float(omega.min())))
+def test_loaded_tangential_spring(contacts: pd.DataFrame) -> None:
+    """
+    Check the spring law and enforce the Coulomb cap through disk changes.
 
-    assert not violations, f"omega has significantly negative values: {violations}"
+    Parameters
+    ----------
+    contacts : pd.DataFrame
+        Tangential forces and spring extensions in SI units.
+    """
+    force = contacts["tangential"]
+    limit = contacts["limit"]
+    sticking = force.abs() < 0.95 * limit
+    assert sticking.mean() >= 0.95
+    # A short saturation can occur when the active disk changes.
+    reconstructed = contacts["spring"] + contacts["viscous"]
+    np.testing.assert_allclose(force, reconstructed, atol=0.002)
+    assert (force.abs() <= limit * 1.0001).all()
+    elastic = (force - contacts["viscous"])[sticking]
+    assert np.sqrt(np.mean(elastic**2)) > 0.1
+
+
+def test_forward_rolling(supported_motion: pd.DataFrame) -> None:
+    """
+    Require forward travel and at least a quarter turn under the support.
+
+    Parameters
+    ----------
+    supported_motion : pd.DataFrame
+        Output states of the mobile agent while agent 1 stays against the wall.
+    """
+    moving = supported_motion
+    assert (moving["vx"] > moving["vy"].abs()).all()
+    assert moving["x"].iloc[-1] - moving.loc[1.0, "x"] > 0.25
+    # A forward roll must not rock back when the supporting disk changes.
+    assert (moving.loc[1.1:, "theta"].diff().dropna() >= 0).all()
+    assert moving["theta"].iloc[-1] - moving.loc[1.0, "theta"] > np.pi / 2
+
+
+def test_pair_angular_momentum(free_pair: pd.DataFrame) -> None:
+    """
+    Balance intrinsic and orbital angular momentum about the initial centre of agent 1.
+
+    The pair has a common translational and angular damping rate of 2 per
+    second. Internal contact torques cancel when both orbital terms are included.
+
+    Parameters
+    ----------
+    free_pair : pd.DataFrame
+        Trajectories sampled every 0.1 seconds.
+    """
+    angular = np.zeros(10)
+    driving = np.zeros(10)
+    for agent, mass, inertia, fx, fy in [(1, 72.57, 1.39, 0, -15), (2, 45.36, 0.52, 3.0, 12)]:
+        g = free_pair[free_pair["ID"] == agent]
+        x = g["x"].to_numpy() - 2.15
+        y = g["y"].to_numpy() - 0.720
+        angular += mass * (x * g["vy"].to_numpy() - y * g["vx"].to_numpy()) + inertia * g["omega"].to_numpy()
+        driving += x * fy - y * fx
+
+    # Trapezoidal integration of the external torque, including damping.
+    torque = driving - 2 * angular
+    impulse = 0.05 * (torque[1:] + torque[:-1])
+    np.testing.assert_allclose(np.diff(angular), impulse, atol=5e-4)

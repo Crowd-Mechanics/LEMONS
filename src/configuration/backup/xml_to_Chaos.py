@@ -94,7 +94,7 @@ def create_dict_of_agent_trajectories(
     """
     Create a dictionary of agent trajectories from XML files in a folder.
 
-    For each agent, stores their position and velocity at each time point.
+    Store the position, velocity, orientation and angular velocity of each agent at each time point.
 
     Parameters
     ----------
@@ -106,13 +106,7 @@ def create_dict_of_agent_trajectories(
     list[float]
         Sorted list of all time points extracted from the XML filenames.
     dict[str, dict[float, dict[str, float]]]
-        Nested dictionary such that:
-        agents[agent_id][time] = {
-            'x': pos_x,
-            'y': pos_y,
-            'vx': vel_x,
-            'vy': vel_y
-        }.
+        Each entry ``agents[agent_id][time]`` contains ``x``, ``y``, ``vx``, ``vy``, ``theta`` and ``omega`` in SI units.
 
     Notes
     -----
@@ -166,9 +160,9 @@ def create_dict_of_agent_trajectories(
 
 def export_XML_to_CSV(PathCSV: Path, PathXML: Path) -> None:
     """
-    Export agent trajectories to a CSV file with header: t,ID,x,y,vx,vy.
+    Export agent trajectories with columns ``t,ID,x,y,vx,vy,theta,omega``.
 
-    Each row of the CSV contains the time, agent ID, position (x, y), and velocity (vx, vy) for each agent at each time point.
+    Each row represents one agent at one time. Times have four decimal places and kinematic quantities have six.
 
     Parameters
     ----------

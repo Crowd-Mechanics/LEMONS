@@ -375,7 +375,7 @@ def rotate_vectors(vector_dict: dict[str, tuple[float, float]], theta: float) ->
     """
     theta_rad = np.radians(theta)  # Convert angle to radians
 
-    rotated_dict = {}
+    rotated_dict: dict[str, tuple[float, float]] = {}
     for key, (x, y) in vector_dict.items():
         # Apply rotation matrix
         x_rot = x * np.cos(theta_rad) - y * np.sin(theta_rad)

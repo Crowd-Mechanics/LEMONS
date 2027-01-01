@@ -1,12 +1,4 @@
-"""
-Tests the Coulomb friction interaction between two agents as one slides over the other.
-
-Tests cover:
-    - Time and position continuity for each agent
-    - Near-zero angular velocity (omega) and near constant orientation (theta) for all agents
-    - Agents 0 and 1 should remain static translationally: translational velocity ~ 0, x and y coordinates ~ constants
-    - Velocity of Agent 2 should be positive along the x-axis during the slip
-"""
+"""Check near-pure sliding past a five-disk agent supported by the upper wall."""
 
 # Copyright  2025  Institute of Light and Matter, CNRS UMR 5306, University Claude Bernard Lyon 1
 # Contributors: Oscar DUFOUR, Maxime STAPELLE, Alexandre NICOLAS
@@ -46,20 +38,6 @@ from configuration.backup import xml_to_Chaos
 TIME_TOL = 1e-4
 #: Maximum allowed spatial jump (m) between consecutive time steps for each agent.
 MAX_SPATIAL_JUMP = 1
-#: Minimum velocity allowed for agent 2 along x during slip phase (m/s).
-VX_TOL = 1e-2
-#: Tolerance for near-zero velocities of agent 0 and 1 along x during the whole simulation (m/s).
-VX_CONTACT_TOL = 0.5
-#: Tolerance for near-zero velocities of agent 0 and 1 along y during the whole simulation (m/s).
-VY_CONTACT_TOL = 0.5
-#: Tolerance for near-zero angular velocities of all agents during the whole simulation (rad/s).
-OMEGA_CONTACT_TOL = 0.5
-#: Maximum allowed range for orientation (theta) of all agents during the whole simulation (radians).
-DELTA_THETA_CONTACT_TOL = 0.5
-#: Maximum allowed range for x of agents 0 and 1 during the whole simulation (m).
-DELTA_X_CONTACT_TOL = 0.5
-#: Maximum allowed range for y of agents 0 and 1 during the whole simulation (m).
-DELTA_Y_CONTACT_TOL = 0.5
 
 
 @pytest.fixture(scope="session")
@@ -120,85 +98,90 @@ def test_time_and_position_continuity(df: pd.DataFrame) -> None:
     assert not violations_big_jump, f"Large spatial jumps: {violations_big_jump}"
 
 
-def test_omega_near_zero_and_theta_near_constant(df: pd.DataFrame) -> None:
+def test_near_pure_sliding(contacts: pd.DataFrame) -> None:
     """
-    Test near-zero angular velocity (omega) and near constant orientation (theta) for all agents over the whole simulation.
+    Limit rotation during sliding, allowing brief peaks at disk changes.
 
     Parameters
     ----------
-    df : pd.DataFrame
-        DataFrame containing all time series.
+    contacts : pd.DataFrame
+        Signed tangential velocities and absolute rotational contributions.
     """
-    required_cols = {"ID", "omega", "theta"}
-    missing = required_cols - set(df.columns)
-    assert not missing, f"Missing expected columns: {missing}"
-
-    violations_omega: list[tuple[int, float]] = []
-    violations_theta: list[tuple[int, float]] = []
-
-    for agent_id, g in df.groupby("ID"):
-        max_abs_omega = float(g["omega"].abs().max())
-        if max_abs_omega > OMEGA_CONTACT_TOL:
-            violations_omega.append((agent_id, max_abs_omega))
-        theta_range = np.abs(g["theta"].max() - g["theta"].min())
-        if theta_range > DELTA_THETA_CONTACT_TOL:
-            violations_theta.append((agent_id, theta_range))
-
-    assert not violations_omega, f"omega not ~0 for some agents: {violations_omega}"
-    assert not violations_theta, f"theta not constant for some agents: {violations_theta}"
+    fraction = contacts["rotation"] / contacts["translation"]
+    assert (fraction < 0.05).mean() >= 0.95, fraction
+    assert contacts["rotation"].sum() < 0.05 * contacts["translation"].sum()
+    assert (contacts["slip"] > 0).all()
 
 
-def test_agents_0_and_1_static(df: pd.DataFrame) -> None:
+def test_sliding_friction(contacts: pd.DataFrame) -> None:
     """
-    Test that agents 0 and 1 remain static translationally: translational velocity ~ 0, x and y coordinates ~ constants.
+    Require nonzero Coulomb friction opposing slip at every sample.
 
     Parameters
     ----------
-    df : pd.DataFrame
-        DataFrame containing all time series.
+    contacts : pd.DataFrame
+        Contact forces and relative tangential speeds in SI units.
     """
-    required_cols = {"ID", "vx", "vy", "x", "y"}
-    missing = required_cols - set(df.columns)
-    assert not missing, f"Missing expected columns: {missing}"
-
-    violations: list[tuple[int, dict[str, float]]] = []
-
-    for static_id in (0, 1):
-        g = df[df["ID"] == static_id]
-        assert not g.empty, f"No data for agent {static_id}"
-
-        max_vx = float(g["vx"].abs().max())
-        max_vy = float(g["vy"].abs().max())
-
-        if (max_vx > VX_CONTACT_TOL) or (max_vy > VY_CONTACT_TOL):
-            violations.append((static_id, {"max_vx": max_vx, "max_vy": max_vy}))
-
-        x_range = np.abs(g["x"].max() - g["x"].min())
-        y_range = np.abs(g["y"].max() - g["y"].min())
-        if x_range > DELTA_X_CONTACT_TOL or y_range > DELTA_Y_CONTACT_TOL:
-            violations.append((static_id, {"x_range": x_range, "y_range": y_range}))
-
-    assert not violations, f"Agents 0 and/or 1 are not static: {violations}"
+    assert (contacts["tangential"] * contacts["slip"] < 0).all()
+    np.testing.assert_allclose(contacts["tangential"], -contacts["limit"], rtol=1e-4)
 
 
-def test_agent_2_positive_vx_during_slip(df: pd.DataFrame) -> None:
+def test_coasting_approach(supported_motion: pd.DataFrame) -> None:
     """
-    Test that the velocity of Agent 2 is positive along the x-axis during the slip phase (x < 2.8 meters).
+    Verify constant-load motion before impact, including every XML restart.
+
+    With no horizontal force, velocity decays at the floor damping rate.
+    Integrating that velocity also detects position rounding between calls.
 
     Parameters
     ----------
-    df : pd.DataFrame
-        DataFrame containing all time series.
+    supported_motion : pd.DataFrame
+        Output states of the mobile agent while agent 1 stays against the wall.
     """
-    required_cols = {"ID", "t", "vx", "x"}
-    missing = required_cols - set(df.columns)
-    assert not missing, f"Missing expected columns: {missing}"
+    approach = supported_motion.loc[:1.0]
+    time = approach.index.to_numpy(dtype=float)
+    rate = 0.001
+    integral = -np.expm1(-rate * time) / rate
+    np.testing.assert_allclose(approach["vx"], 0.044 * np.exp(-rate * time), atol=1e-9, rtol=0)
+    np.testing.assert_allclose(approach["x"], 2.0 + 0.044 * integral, atol=1e-9, rtol=0)
+    np.testing.assert_allclose(approach["vy"], (0.8 / 45.36) * integral, atol=1e-9, rtol=0)
 
-    g = df[df["ID"] == 2].sort_values("t")
-    assert not g.empty, "No data for agent 2"
 
-    # slip phase is for x smaller than 2.8 meters
-    slip_phase = g[g["x"] < 2.8]
+def test_forward_sliding(supported_motion: pd.DataFrame, contacts: pd.DataFrame) -> None:
+    """
+    Require continuous forward travel with little rotation below the support.
 
-    moving = slip_phase[slip_phase["vx"].abs() > VX_TOL]
-    assert not moving.empty, "Agent 2 never moves significantly"
+    Parameters
+    ----------
+    supported_motion : pd.DataFrame
+        Output states of the mobile agent while agent 1 stays against the wall.
+    contacts : pd.DataFrame
+        Loaded contacts indexed by their output times.
+    """
+    moving = supported_motion
+    # Forward motion must persist even after the mobile agent leaves the support.
+    assert (moving["vx"] > 0).all()
+    loaded = moving.loc[contacts.index.unique()]
+    assert (loaded["vx"] > loaded["vy"].abs()).all()
+    assert moving["x"].iloc[-1] - moving.loc[1.0, "x"] > 0.25
+    # Off-centre normal forces may rotate the sliding agent slightly.
+    assert moving["theta"].abs().max() < np.deg2rad(1)
+
+
+def test_pair_momentum(free_pair: pd.DataFrame) -> None:
+    """
+    Check that internal forces cancel for unequal masses along both axes.
+
+    The vertical drives cancel. The horizontal drive equals twice the initial
+    total momentum, balancing the common floor damping rate of 2 per second.
+
+    Parameters
+    ----------
+    free_pair : pd.DataFrame
+        Trajectories of the three agents.
+    """
+    first = free_pair[free_pair["ID"] == 1][["vx", "vy"]].to_numpy()
+    second = free_pair[free_pair["ID"] == 2][["vx", "vy"]].to_numpy()
+    momentum = 72.57 * first + 45.36 * second
+    np.testing.assert_allclose(momentum[:, 0], 3.6288 / 2, atol=1e-4)
+    np.testing.assert_allclose(momentum[:, 1], 0, atol=1e-4)

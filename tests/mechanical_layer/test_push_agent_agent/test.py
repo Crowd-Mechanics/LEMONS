@@ -6,6 +6,7 @@ Tests cover:
     - Constant y position during x-axis push
     - Constant orientation (theta) during push
     - Near-zero angular velocity (omega) during push
+    - Decay of total horizontal momentum through the first collision
     - Stationary phase (with near constant x, y, theta and near zero vx, vy, omega)
 """
 
@@ -35,6 +36,7 @@ Tests cover:
 # you accept its terms.
 
 import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
@@ -152,6 +154,29 @@ def test_push_on_x_axis_only(df: pd.DataFrame) -> None:
     assert not violations_y, f"y not constant: {violations_y}"
     assert not violations_theta, f"theta not constant: {violations_theta}"
     assert not violations_omega, f"omega not ~0: {violations_omega}"
+
+
+def test_horizontal_momentum(df: pd.DataFrame) -> None:
+    """
+    Check horizontal momentum across the first collision of two unequal masses.
+
+    Both agents are undriven and have the same floor damping rate. Before
+    either reaches a wall the internal forces cancel, so the total momentum
+    decays exponentially. The tolerance includes rounding to six decimal places in the trajectory CSV.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Sampled velocities in m/s, indexed by time and agent ID.
+    """
+    agents = ET.parse("static/Agents.xml").findall("Agent")
+    masses = {int(agent.attrib["Id"]): float(agent.attrib["Mass"]) for agent in agents}
+    rates = {float(agent.attrib["FloorDamping"]) for agent in agents}
+    assert len(rates) == 1
+    times = np.array([0.0, 0.1, 0.2, 0.3])
+    vx = df.pivot(index="t", columns="ID", values="vx").loc[times]
+    momentum = sum(mass * vx[agent] for agent, mass in masses.items())
+    np.testing.assert_allclose(momentum, momentum.iloc[0] * np.exp(-rates.pop() * times), rtol=2e-5)
 
 
 def test_stationary_phase(df: pd.DataFrame) -> None:

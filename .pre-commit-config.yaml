@@ -12,6 +12,7 @@ ci:
   submodules: false # Whether to update submodules during autoupdate
 
 fail_fast: true # Stop running other hooks even if one fails
+exclude: ^src/mechanical_layer/3rdparty/
 
 repos:
   # UV: Python package and project manager
@@ -106,15 +107,13 @@ repos:
     rev: v1.5.0
     hooks:
       - id: clang-tidy # The user need to have build the C++ project with CMake first
-        args: [-p=src/mechanical_layer/build]
-        exclude: ^src/mechanical_layer/3rdparty/tinyxml/tinyxml2\.(h|cpp)$
+        args: [-p=src/mechanical_layer/build, "--checks=clang-analyzer-*"]
 
   - repo: https://github.com/cpplint/cpplint
     rev: 2.0.2
     hooks:
       - id: cpplint
-        args: [--filter=-runtime/string]
-        exclude: src/mechanical_layer/3rdparty/tinyxml/tinyxml2\.(h|cpp)$
+        args: [--filter=-runtime/string] # Ignore the runtime/string check because it is too strict and not useful for our codebase
 
   # Doxygen: Documentation generator
   - repo: local

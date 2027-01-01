@@ -1,7 +1,8 @@
 """
-Tests the behaviour as an agent undergoes a translation and gradually relaxes to a stationary state (no motion) due to friction.
+Check the free rotation of one five-disk agent.
 
 Tests cover:
+    - Exponential decay of the free velocity
     - Time and position continuity
     - Constant x and y position during the whole simulation
     - Translational velocity (vx, vy) near zero during the whole simulation
@@ -35,6 +36,7 @@ Tests cover:
 # you accept its terms.
 
 import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
@@ -231,3 +233,22 @@ def test_stationary_phase(df: pd.DataFrame) -> None:
     assert not violations_theta, f"theta not constant in stationary phase: {violations_theta}"
     assert not violations_vel, f"vx or vy not ~0 in stationary phase: {violations_vel}"
     assert not violations_omega, f"omega not ~0 in stationary phase: {violations_omega}"
+
+
+def test_exponential_rotation(df: pd.DataFrame) -> None:
+    """
+    Check the unforced rotation against the exact exponential relaxation.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Recorded positions, angles and velocities.
+    """
+    agent = ET.parse("static/Agents.xml").find("Agent")
+    assert agent is not None
+    rate = float(agent.attrib["AngularDamping"])
+    times = np.arange(40) / 10
+    np.testing.assert_allclose(df["t"], times, atol=1e-8)
+    np.testing.assert_allclose(df["omega"], 1.5 * np.exp(-rate * times), atol=5e-6, rtol=2e-5)
+    # The CSV rounds to six decimal places. Allow half a unit of rounding plus integration error.
+    np.testing.assert_allclose(df["theta"], 1.5 * (-np.expm1(-rate * times)) / rate, atol=5.1e-7, rtol=0)

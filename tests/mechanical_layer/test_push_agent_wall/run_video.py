@@ -39,16 +39,20 @@ from streamlit_app.plot import plot  # For plotting crowd data
 # === Command Line Argument Parsing ===
 parser = argparse.ArgumentParser(description="Export movie with configurable ffmpeg path.")
 parser.add_argument("--ffmpeg", type=str, required=True, help="Path to the ffmpeg executable")
+parser.add_argument("--output-dir", type=Path, help="Directory for the rendered movie")
 args = parser.parse_args()
 
 # === Simulation Parameters ===
 dt = 0.1  # Time step for the decisional layer (matches "TimeStep" in Parameters.xml)
-Ndt = 30  # How many dt will be performed in total
 
 # === Prepare the folders ===
 # Define the paths to the folders you'll use
 CWD = Path(__file__).parent  # Current working directory
 inputPath = CWD / "inputXML"
+# Count the input frames so the movie follows changes to the simulation duration.
+Ndt = len(list(inputPath.glob("AgentDynamics input t=*.xml")))
+if not Ndt:
+    raise FileNotFoundError(f"No simulation frames in {inputPath}")
 staticPath = CWD / "static"
 plotsPath = CWD / "plots"
 plotsPath.mkdir(parents=True, exist_ok=True)  # Create plots directory if it doesn't exist
@@ -72,11 +76,8 @@ geometry_dict = fun_xml.geometry_xml_to_dict(geometry_xml)
 for t in range(Ndt):
     current_time = t * dt
 
-    # Check if the dynamics file exists; if not, skip to the next time step
+    # Require consecutive frames. A missing input would shift the movie time base.
     dynamics_file = inputPath / f"AgentDynamics input t={current_time:.1f}.xml"
-    if not dynamics_file.exists():
-        print(f"Warning: {dynamics_file} not found, skipping.")
-        continue
 
     # === Read and process the dynamics XML file ===
     # Read the current dynamics XML file as a string and convert it to a dictionary
@@ -92,30 +93,19 @@ for t in range(Ndt):
     )
 
     # Plot and save the crowd as a PNG file
-    plot.display_crowd2D(crowd)[0]
+    fig, ax = plot.display_crowd2D(crowd)
+    ax.margins(0.02)
     plt.savefig(plotsPath / rf"crowd2D_t={t:d}.png", dpi=300, format="png")
     plt.close()
 
 
-# === Export to a movie with FFMPEG ===
-ffmpeg = args.ffmpeg  # Get the ffmpeg path from command line arguments
-movie_name = "test_push_agent_wall"
-plotsPath = CWD / "plots"
-moviesPath = CWD / "movies"
+# === Export to a movie with FFmpeg ===
+# Encode the numbered PNG files directly to MOV and report failures to the batch runner.
+moviesPath = args.output_dir or CWD / "movies"
 moviesPath.mkdir(parents=True, exist_ok=True)
-framerate = int(1.0 / dt)
-
-for file in moviesPath.glob("*.mov"):
-    os.remove(file)
-
-# 1. Create an MP4 movie from PNG images in the plots folder
-cmd1 = f"{ffmpeg} -framerate {framerate} -i {plotsPath}/crowd2D_t=%d.png {moviesPath}/{movie_name}.mp4"
-subprocess.Popen(cmd1.split(), stdout=subprocess.PIPE).communicate()
-
-# 2. Convert the MP4 to MOV for compatibility
-cmd2 = f"{ffmpeg} -i {moviesPath}/{movie_name}.mp4 -pix_fmt yuv420p {moviesPath}/{movie_name}.mov"
-subprocess.Popen(cmd2.split(), stdout=subprocess.PIPE).communicate()
-
-# 3. Remove the intermediate MP4 file
-cmd3 = f"rm {moviesPath}/{movie_name}.mp4"
-subprocess.Popen(cmd3.split(), stdout=subprocess.PIPE).communicate()
+frames = plotsPath / "crowd2D_t=%d.png"
+movie = moviesPath / f"{CWD.name}.mov"
+# Show one frame per decisional step, at the physical speed of the simulation.
+inputs = ["-framerate", str(int(1 / dt)), "-i", str(frames)]
+encoding = ["-threads", "2", "-pix_fmt", "yuv420p"]
+subprocess.run([args.ffmpeg, "-nostdin", "-y", "-loglevel", "error", *inputs, *encoding, movie], check=True)
