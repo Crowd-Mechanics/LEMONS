@@ -19,16 +19,16 @@ Agent colliding with a wall
    :show-inheritance:
    :undoc-members:
 
-Agent sliding over other agents
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Agent sliding beneath a supported agent
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: test_slip_agent_agent.test
    :members:
    :show-inheritance:
    :undoc-members:
 
-Agent sliding over a wall
-~~~~~~~~~~~~~~~~~~~~~~~~~
+Agent sliding along an inclined wall
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: test_slip_agent_wall.test
    :members:
@@ -63,6 +63,14 @@ Near-pure rolling along the inclined wall
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. automodule:: test_tangential_spring_agent_wall.test
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+Contact history, time integration and error handling
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: test_restart.test
    :members:
    :show-inheritance:
    :undoc-members:

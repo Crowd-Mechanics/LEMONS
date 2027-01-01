@@ -119,4 +119,8 @@ if __name__ == "__main__":
     engine.argtypes = [ctypes.POINTER(ctypes.c_char_p)]
     engine.restype = ctypes.c_int
     arguments = (ctypes.c_char_p * 5)(b"Parameters.xml", b"Materials.xml", b"Geometry.xml", b"Agents.xml", b"AgentDynamics.xml")
-    sys.exit(engine(arguments))
+    status = engine(arguments)
+    if status:
+        # Distinguish an error returned to Python from a process exit inside C++.
+        print(f"CrowdMechanics returned {status}", file=sys.stderr)
+    sys.exit(status)

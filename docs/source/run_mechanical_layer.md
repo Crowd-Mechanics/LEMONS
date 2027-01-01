@@ -1,67 +1,67 @@
-# How to run ```CrowdMechanics```
+# Running `CrowdMechanics`
 
-We'll show here how to run the crowd simulation from Python or C++, assuming the XML input files have already been prepared (see [`use_mechanical_layer.md`](./use_mechanical_layer.md)).
+Build the shared library under `src/mechanical_layer/build`. Run either example from the repository root with the five [XML inputs](./use_mechanical_layer.md). Use a fresh copy of the dynamic files for each independent run. The engine replaces `AgentDynamics.xml` and manages `AgentInteractions.xml` in the dynamic directory.
+
+The entry point takes five filenames in the order shown below. The first is the path to `Parameters.xml`. The other four are relative to its configured static and dynamic directories. A zero return code indicates success.
 
 ## Python
 
-The code for the Mechanical Layer has been written to be easily usable with the Python ctypes library, which we find the most easy to use, and that has the advantage of being installed by default with Python.
-
-The following minimal code is sufficient to call the simulation, assuming we run it from the root directory of the library:
+Save this example as `run.py` and run `uv run python run.py /path/to/Parameters.xml` on Linux or macOS.
 
 ```python
 import ctypes
+import os
+import sys
+from pathlib import Path
 
-## Load the shared library into ctypes
-c_lib = ctypes.CDLL(r'path/to/libCrowdMechanics.so')         # Linux
-# c_lib = ctypes.CDLL(r'path/to/libCrowdMechanics.dylib')    # macOS
-# c_lib = ctypes.CDLL(r'path/to/libCrowdMechanics.dll')      # Windows
+suffix = ".dylib" if sys.platform == "darwin" else ".so"
+library = Path("src/mechanical_layer/build") / ("libCrowdMechanics" + suffix)
+engine = ctypes.CDLL(str(library.resolve())).CrowdMechanics
+engine.argtypes = [ctypes.POINTER(ctypes.c_char_p)]
+engine.restype = ctypes.c_int
 
-## Input of the CrowdMechanics main function
-files = [b"/AbsolutePath/Parameters.xml",
-         b"Materials.xml",
-         b"Geometry.xml",
-         b"Agents.xml",
-         b"AgentDynamics.xml"]
-## Convert the files variable to something ctypes will understand
-nFiles = len(files)
-filesInput = (ctypes.c_char_p * nFiles)()
-filesInput[:] = files
-
-## The following two lines are optional, they tell ctypes
-## what is the type of the input and output variables
-# c_lib.CrowdMechanics.argtypes = [ctypes.POINTER(ctypes.c_char_p * nFiles)]
-# c_lib.CrowdMechanics.restype = ctypes.c_int
-
-## The actual call to the library -- Always check the return code!
-if c_lib.CrowdMechanics(filesInput) != 0:
-    print("Crowd mechanics engine failed!")
-    exit(0)
+files = (ctypes.c_char_p * 5)(
+    os.fsencode(Path(sys.argv[1]).resolve()),
+    b"Materials.xml",
+    b"Geometry.xml",
+    b"Agents.xml",
+    b"AgentDynamics.xml",
+)
+if engine(files) != 0:
+    raise SystemExit("CrowdMechanics failed")
 ```
 
 ## C++
 
-Assuming the user has built ```CrowdMechanics``` as a shared library as intended, the following minimal code will run the simulation:
+Save this example as `run.cpp`. The C interface accepts `char**`, so the filenames are stored in writable arrays.
 
 ```c++
-//  Include the main header of the library
 #include "CrowdMechanics.h"
 
-int main(void)
+int main(int argc, char** argv)
 {
-    char* files[5] =
-        {"/AbsolutePath/Parameters.xml",
-         "Materials.xml",
-         "Geometry.xml",
-         "Agents.xml",
-         "AgentDynamics.xml"};
-    //  Call the library
-    CrowdMechanics(files);
-
-    return 0;
+    if (argc != 2)
+        return 1;
+    char materials[] = "Materials.xml";
+    char geometry[] = "Geometry.xml";
+    char agents[] = "Agents.xml";
+    char dynamics[] = "AgentDynamics.xml";
+    char* files[] = {argv[1], materials, geometry, agents, dynamics};
+    return CrowdMechanics(files);
 }
 ```
-In order to compile this code, the include paths should be mentioned, either explicitly (```-I```) or in environment variables. The path to the library should be mentioned as well (```-L```). An example, assuming compilation from the root directory of ```CrowdMechanics```:
+
+On Linux or macOS, the following command records the build directory in the executable's runtime search path.
+
 ```bash
-g++ -Iinclude -I3rdparty/tinyxml -o test test.cpp -Lbuild -lCrowdMechanics
+layer="$PWD/src/mechanical_layer"
+c++ -std=c++20 -I"$layer/include" -I"$layer/3rdparty/tinyxml" run.cpp \
+    -L"$layer/build" -Wl,-rpath,"$layer/build" -lCrowdMechanics -o run
+./run /path/to/Parameters.xml
 ```
-In order for the linking to work when executing, the path to the library should also be mentioned in an environment variable (ie ```LD_LIBRARY_PATH``` on MacOsX and Linux).
+
+## Consecutive calls
+
+Each call advances one `TimeStep`. Before calling again, add a `Dynamics` element with the next `Fp` and `Mp` to each output agent, matching it by `Id`. Leave the interaction history untouched. The four sliding and rolling drivers restore the same loads at every call. A controller can supply new loads instead.
+
+After initialization, the library retains the static scene in memory. Start a fresh process when switching agents, materials or geometry. The isolated tests use a new process and a temporary directory for each independent scene.

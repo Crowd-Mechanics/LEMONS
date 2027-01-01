@@ -25,6 +25,8 @@
     you accept its terms.
 */
 
+#include <exception>
+#include <iostream>
 #include <map>
 #include <string>
 #include <vector>
@@ -48,8 +50,9 @@ extern "C"
      *      - Geometry (obstacles)
      *      - Agents
      *      - Agent dynamics (current kinematics, and driving forces and torques)
-     *      - (optional) Agent interactions (the information about agent-to-agent and agent-to-obstacle contacts,
-     *                   if any, will be used.
+     *
+     * AgentInteractions.xml is read from the dynamic directory when present.
+     * It is not a sixth argument.
      *
      * @return  EXIT_SUCCESS if the program executed successfully.
      *          EXIT_FAILURE in case of issue(s) with any of the XML files' contents
@@ -92,10 +95,18 @@ extern "C"
         else if (updateSetting(dynamicsFile) == EXIT_FAILURE)
             return EXIT_FAILURE;
 
-        /*  Main program procedure  */
-        handleMechanicalLayer(dynamicsFile);
-
+        // Static data is already available if the caller needs to retry a restart.
         loadStaticData = false;
+        try
+        {
+            handleMechanicalLayer(dynamicsFile);
+        }
+        catch (const std::exception& error)
+        {
+            // Return control to the host application across the C interface.
+            std::cerr << "Error: " << error.what() << std::endl;
+            return EXIT_FAILURE;
+        }
         return EXIT_SUCCESS;
     }
 }

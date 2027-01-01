@@ -27,6 +27,7 @@
 
 #include "Agent.h"
 
+#include <cmath>
 #include <vector>
 
 using std::vector;
@@ -97,16 +98,23 @@ Agent::Agent(unsigned ID, std::vector<unsigned> Ids_shapes, unsigned nb_shapes, 
 Agent::~Agent() = default;
 
 /**
- * @brief Moves the agent based on its velocity and angular velocity.
+ * @brief Integrate free translation and rotation under constant driving force and torque.
  *
- * This function updates the position and orientation of the agent based on its current velocity (_vx, _vy)
- * and angular velocity (_w). The movement is performed over a small time interval (dt).
+ * For a rate lambda, the velocity relative to its target decays as exp(-lambda*t).
+ * Its integral gives the displacement even when the agent is nearly at rest.
  */
 void Agent::move()
 {
-    _x += _vx * dt;
-    _y += _vy * dt;
-    _theta += _w * dt;
+    const auto [linear, angular] = agentProperties[_id];
+    // expm1 keeps the small change in velocity accurate for weak damping.
+    const double linearChange = -std::expm1(-linear * dt);
+    const double angularChange = -std::expm1(-angular * dt);
+    _x += _vx_des * dt + (_vx - _vx_des) * linearChange / linear;
+    _y += _vy_des * dt + (_vy - _vy_des) * linearChange / linear;
+    _theta += _w_des * dt + (_w - _w_des) * angularChange / angular;
+    _vx += (_vx_des - _vx) * linearChange;
+    _vy += (_vy_des - _vy) * linearChange;
+    _w += (_w_des - _w) * angularChange;
 }
 
 /**

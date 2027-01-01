@@ -103,7 +103,7 @@ int initialiseSetting(const std::string& dynamicsFile, std::vector<unsigned>& nb
  * @return EXIT_SUCCESS if no issue with the Dynamics file
  *         EXIT_FAILURE otherwise
  */
-int updateSetting(const string& dynamicsFile)
+int updateSetting(const std::string& dynamicsFile)
 {
     /*  Create agents: read the dynamics file first  */
     tinyxml2::XMLDocument document;
@@ -289,7 +289,7 @@ void determine_agents_neighbours()
  * This function is responsible for updating the state of each agent in the Crowd.
  * It performs the following steps:
  * 1. Handles mechanically active agents using the mechanical layer.
- * 2. Handles non-mechanically active agents (simple positional update)
+ * 2. Integrates free relaxation for mechanically inactive agents.
  * 3. Generates an output file with the new position and velocity, plus their angular counterparts.
  *
  * @param dynamicsFile The input dynamics file will be overwritten with the output of the mechanical layer.
@@ -299,15 +299,7 @@ void handleMechanicalLayer(const std::string& dynamicsFile)
     /*  Handle mechanically active agents: mechanical layer */
     if (get_future_collision())
     {
-        try
-        {
-            const MechanicalLayer* crowdMech = new MechanicalLayer(mech_active_agents);
-            delete crowdMech;
-        }
-        catch (const std::exception& e)
-        {
-            exit(EXIT_FAILURE);
-        }
+        const MechanicalLayer crowdMech(mech_active_agents);
     }
     else
     {
@@ -315,19 +307,12 @@ void handleMechanicalLayer(const std::string& dynamicsFile)
         std::filesystem::remove(pathDynamic + "AgentInteractions.xml");
     }
 
-    /*  Handle non mechanically active agents: simple positional update */
+    // An isolated agent relaxes towards its desired velocities over the full interval.
     for (uint32_t a = 0; a < nAgents; a++)
     {
         Agent* agent = agents[a];
         if (is_mechanically_active(agent))
             continue;
-        /// The dynamics follow a simple relaxation equation, ie
-        /// dv/dt = (v_des - v) / tau_mech  ==> v(t)= v_des (1 - e^-t/tau_mech) + v(t=0) e^-t/tau_mech
-        const double inverseTauMechTranslation = agentProperties[agent->_id].first;
-        const double inverseTauMechRotation = agentProperties[agent->_id].second;
-        agent->_vx = (1.0 - exp(-dt * inverseTauMechTranslation)) * agent->_vx_des + exp(-dt * inverseTauMechTranslation) * agent->_vx;
-        agent->_vy = (1.0 - exp(-dt * inverseTauMechTranslation)) * agent->_vy_des + exp(-dt * inverseTauMechTranslation) * agent->_vy;
-        agent->_w = (1.0 - exp(-dt * inverseTauMechRotation)) * agent->_w_des + exp(-dt * inverseTauMechRotation) * agent->_w;
         agent->move();
     }
 

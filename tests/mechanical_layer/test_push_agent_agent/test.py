@@ -162,7 +162,7 @@ def test_horizontal_momentum(df: pd.DataFrame) -> None:
 
     Both agents are undriven and have the same floor damping rate. Before
     either reaches a wall the internal forces cancel, so the total momentum
-    decays exponentially. The tolerance includes six-digit XML rounding.
+    decays exponentially. The tolerance includes rounding to six decimal places in the trajectory CSV.
 
     Parameters
     ----------

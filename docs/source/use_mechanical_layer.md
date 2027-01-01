@@ -2,22 +2,11 @@
 
 The purpose of the engine is to take a configuration of agents, who may or may not have obstacles around, and evolve their position given driving forces and torques, duly handling possible collisions.
 
-There is a single standalone function to be called, that will take as input a list of XML files names and will produce XML files with the resulting configuration.
+The [calling examples](./run_mechanical_layer.md) pass five filenames to `CrowdMechanics`. The engine reads `Parameters.xml` on each call. The three static inputs are `Materials.xml`, `Geometry.xml` and `Agents.xml`. The fifth file, `AgentDynamics.xml`, holds the current motion and driving loads. The library overwrites it with the end state.
 
-There are two types of files: the static ones which contains immutable parameters such as the positions of walls, the characteristics of the materials, ... And the dynamic ones that contain values that change over time, ie the kinematics and dynamics of the agents:
+The separate `AgentInteractions.xml` file preserves contact history between calls. The engine manages it automatically in the dynamic directory. Keep it with the corresponding dynamic state when resuming a simulation.
 
-- **Static**:
-  - *Parameters* contain technical information such as working directories, but also time intervals of the simulation;
-  - *Materials* contain physical information about the materials the agents and obstacles are made of;
-  - *Geometry* details the layout of the scene: dimensions and positions of obstacles
-  - *Agents* lists the agents and the shapes that constitute them.
-- **Dynamic**
-  - *Agent Dynamics* contain the current positions and velocities of the agents, as well as the driving forces and torques we apply to them. It is used as input as well as as output of the library.
-  - (*optional*) *Agent Interactions* is a product of the library that lists all the contacts, be it agent/agent or agent/obstacle, the forces on each agent as well as a technical quantity that we call the Tangential relative displacement. This file must also be provided as input to the library if the current execution is part of a series of consecutive executions of the same situation.
-
-We detail the contents of those files below, by order of importance and of input into the function. Note that all quantities present in those files are expressed in International System of Units (SI), in particular distances are in metres, time in seconds, angles in radians.
-
-> Note: we use the external library [tinyxml2](http://leethomason.github.io/tinyxml2/index.html) for the handling of XML files.
+All fields use SI units, including metres, seconds, radians, newtons and newton-metres. The library uses [tinyxml2](http://leethomason.github.io/tinyxml2/index.html) to parse XML.
 
 ## Static information
 
@@ -30,19 +19,11 @@ The layout is the following:
     <Times TimeStep="0.1" TimeStepMechanical="1e-5"/>
 </Parameters>
 ```
-First, note that the Parameters are enclosed in a root *Parameters* tag. This will be the same for each of the XML files.
-The expected tags/fields are
-- (*mandatory*) ```<Parameters>``` end its enclosing tag ```</Parameters>``` surround all other data.
-- (*mandatory*) ```<Directories>```
-  - ```Static``` (type ```std::string```) is the absolute path to the directory where the library can find the **static** XML files.
-  - ```Dynamic``` (type ```std::string```) is the absolute path to the directory where the library can find the **dynamic** XML files.
-- (*mandatory*) ```<Times>```
-  - ```TimeStep``` (type ```double```) is the total time of the simulation.
-  - ```TimeStepMechanical``` (type ```double```) is the (smaller) time interval of the calculation of mechanical contacts.
+The `Directories` attributes `Static` and `Dynamic` are directory prefixes. Include the trailing separator. The tests use `./static/` and `./dynamic/` relative to the caller's working directory. Absolute paths also work.
+
+In `Times`, `TimeStep` is the duration of one call. `TimeStepMechanical` is the substep used by the mechanical integrator.
 
 Both time intervals must be finite and positive. `TimeStep` must be an integer multiple of `TimeStepMechanical` within floating-point roundoff. The library rejects an incomplete last substep before advancing the agents.
-
-Note that when calling the library, an absolute path to the Parameters file should be given, whereas the other string should just contain the file names since the directories in which they have been put are given by the Parameters file.
 
 ### Materials
 ```xml
@@ -67,19 +48,19 @@ Note that when calling the library, an absolute path to the Parameters file shou
 - (*mandatory*) ```<Intrinsic>``` and its closing tag ```</Intrinsic>``` enclose the intrinsic properties of the materials:
   - (*mandatory*) One ```<Material>``` tag per material, with the fields
     - (*mandatory*, *unique*) ```Id``` (type ```std::string```) is an identifier for the material;
-    - (*optional*) ```Name``` is not used byt the library;
+    - (*optional*) ```Name``` is unused by the library;
     - (*mandatory*) ```YoungModulus``` (type ```double```) is the value of Young's modulus {math}`E`;
     - (*mandatory*) ```ShearModulus``` (type ```double```) is the value of the shear modulus {math}`G`.
 - (*mandatory*) ```<Binary>``` and its closing tag ```</Binary>``` enclose the binary properties of the materials, ie the physical quantities related to the contact of two materials:
   - (*mandatory*) One ```<Contact>``` tag per couple. <span style="color: red">All couples should be given</span>. The following fields are expected:
-    - (*mandatory*) ```Id1``` and ```Id2``` (type ```std::string```) is and identifier for the material;
+    - (*mandatory*) ```Id1``` and ```Id2``` (type ```std::string```) identify the two materials;
     - (*mandatory*) ```GammaNormal``` is the value of the normal damping factor {math}`\Gamma_{\rm n}` ;
     - (*mandatory*) ```GammaTangential``` is the value of the tangential damping factor {math}`\Gamma_{\rm t}` ;
     - (*mandatory*) ```KineticFriction``` is the value of the kinetic friction coefficient {math}`\mu_{\rm dyn}`.
 
 ### Geometry
 The Geometry file gives the dimensions of the area in which the simulation takes place, as well as information about obstacles.
-The latter as given as **Walls**, which are an ordered list of **Corners**. Each **Corner** is linked to its direct together by a line segment, forming a wall face. Here below an example:
+Each **Wall** is an ordered sequence of **Corners**. Each consecutive pair of corners defines a wall segment.
 <tr>
   <td align="center" style="width:100%;">
     <img src="./_static/walls_LEMONS_project.png" width="450" alt="An example of Geometry" style="display:block; margin:auto;">
@@ -111,7 +92,7 @@ The latter as given as **Walls**, which are an ordered list of **Corners**. Each
     - (*mandatory*) ```Lx``` (type ```double```) is the length of the domain along the x-axis;
     - (*mandatory*) ```Ly``` (type ```double```) is the length of the domain along the y-axis.
   - (*mandatory*) One ```<Wall>``` tag per wall, with the field
-    - (*optional*) ```MaterialId``` (type ```std::string```) related to the Ids in the [Materials file](#Materials). If not given or not found, the default value for walls is used.
+    - (*mandatory*) `MaterialId` must identify a material declared in the [materials file](#materials).
     - (*mandatory*) ```Corner``` tags: at least two of them must be present. Each one contains the *mandatory* field ```Coordinates``` (type ```std::pair<double>```).
   - (*mandatory*) A closing ```</Wall>``` tag after the list of corners.
 
@@ -186,13 +167,12 @@ Note that in the example, the first wall is actually enclosing the whole domain 
     - (*mandatory*, *unique*) ```Id``` (type ```std::string```) is a unique Id for the agent;
     - (*mandatory*) ```Mass``` (type ```double```) is the mass (in {math}`\rm kg`) of the agent;
     - (*mandatory*) ```MomentOfInertia``` (type ```double```) is the moment of inertia (in {math}`\rm kg\,m^2`) of the agent, with respect to a vertical axis going through the center of mass of the agent;
-    - (*optional*) ```FloorDamping``` is the inverse of the quantity {math}`\tau_{\rm mech}` (in {math}`\rm s^{-1}`) found in the equations of motion of an unhindered agent. If not given, the default value is used;
-    - (*optional*) ```AngularDamping``` is the angular version (ie related to angular movement) of the above. If not given, the default value is used;
-  - (*mandatory*) Each ```<Agent>``` encloses exactly **five** ```<Shape>``` tags, which <span style="color:red">should be given in a specific order</span>, ie from the left shoulder to the right shoulder. They consisting in the following fields:
-    - (*mandatory*, *unique within a specific agent*) ```Id``` (type ```std::string```) is an identifier for the shape.
+    - (*mandatory*) `FloorDamping` is the translational relaxation rate in inverse seconds.
+    - (*mandatory*) `AngularDamping` is the angular relaxation rate in inverse seconds. Both rates must be supplied and nonzero. Use positive rates for dissipative motion.
+  - The pedestrian tests use five `Shape` elements ordered from left to right shoulder. The engine reads the shapes in file order and infers the reference orientation from the first and last centres. It numbers the disks locally from zero and ignores any `Shape` attribute named `Id`.
     - (*optional*, *unused*) ```Type``` is unused for now since the current version only handles disks, but we mention it since we are working on adapting the model to other active modes.
     - (*mandatory*) ```Radius``` (type ```double```) is the radius of the disk;
-    - (*optional*) ```MaterialId``` (type ```std::string```) related to the Ids in the [Materials file](#Materials). If not given or not found, the default value for humans is used.
+    - (*mandatory*) `MaterialId` must identify a material declared in the [materials file](#materials).
     - (*mandatory*) ```Position``` (type ```std::pair<double>```) is the position of the center of mass of the shape, <span style="color: red">relative to the center of mass of the agent</span>.
 
 ## Dynamic information
@@ -246,16 +226,19 @@ Note that in the example, the first wall is actually enclosing the whole domain 
       - (*mandatory*) ```Fp``` (type ```std::pair<double>```) is the driving force;
       - (*mandatory*) ```Mp``` (type ```double```) is the driving torque;
 
-> Note: All angular quantities are given with the right-handed convention, ie a positive value is to be taken counterclockwise.
->
-> Note2: The driving force and torque are related to the equations of motion of the unhindered agent, ie
+Positive angles are counterclockwise. The input drive `Fp` is a force in N and `Mp` is a torque in N m. With mass {math}`m`, moment of inertia {math}`I` and damping rates {math}`\lambda,\lambda_r`, free motion obeys
+
 ```{math}
-\frac{{\rm d}{\bf v}}{{\rm d}t}=\frac{{\bf v}^{\rm des}-{\bf v}}{\tau_{\rm mech}}\;,
+\dot{\mathbf v} = \frac{\mathbf F_p}{m}-\lambda\mathbf v,
+\qquad
+\dot{\omega} = \frac{M_p}{I}-\lambda_r\omega.
 ```
-> by {math}`{\bf F}_{\rm p}=m\frac{{\bf v}^{\rm des}}{\tau_{\rm mech}}.` Same goes for the angular version.
+
+For constant loads the targets are {math}`\mathbf v_{\rm des}=\mathbf F_p/(m\lambda)` and {math}`\omega_{\rm des}=M_p/(I\lambda_r)`. For a mechanically inactive agent the engine integrates the exponential relaxation over the interval to obtain position and angle.
 
 #### As output
-The output of ```CrowdMechanics``` will have the same structure, except that the ```Dynamics``` tag will no longer be present. The ```Kinematics``` tag will contain the new state of the agent, after a time ```TimeStep```, eg:
+After one call the output contains `Kinematics` only. Restore each agent's `Dynamics` by ID before the next call. The example below rounds the output for display.
+
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <Agents>
@@ -287,57 +270,31 @@ The output of ```CrowdMechanics``` will have the same structure, except that the
 ```
 
 ### Agent Interactions
-The library outputs information about collisions between agents, and between agents and walls. This serves two purposes:
-- The total normal force on the agents allows computation of the pressure exerted on them;
-- If the current execution of the library is a part of a series of consecutive runs in time, this file should remain as is since it will be used by the next execution to gather technical information about current existing contacts.
+The eight-agent example above has no loaded contact after the first call. The following examples come from the isolated tests in `tests/mechanical_layer/test_restart/test.py`. The engine writes `AgentInteractions.xml` while contacts carry positive normal load and removes it after the last contact is released.
 
-The library writes `AgentInteractions.xml` in the dynamic directory while contacts carry a positive normal load. A purely normal contact has zero tangential force and can have zero spring displacement. Both vectors are written even when zero. Once all contacts are released, the file is removed.
+The agent pair in `test_normal_contact` carries a purely normal load. A zero tangential displacement is written explicitly so the next call can read the contact.
 
 ```xml
-<?xml version="1.0" encoding="utf-8"?>
 <Interactions>
-    <Agent Id="1">
-        <Agent Id="4">
-            <Interaction ParentShape="0" ChildShape="4" TangentialRelativeDisplacement="0.0702898,0.116009" Fn="24.0482,-24.2272" Ft="-12.1136,-12.0241" />
+    <Agent Id="0">
+        <Agent Id="1">
+            <Interaction ParentShape="2" ChildShape="2" TangentialRelativeDisplacement="0,0" Fn="-280.86590467109642,0" Ft="-0,-0" />
         </Agent>
-    </Agent>
-    <Agent Id="2">
-        <Agent Id="5">
-            <Interaction ParentShape="0" ChildShape="4" TangentialRelativeDisplacement="-0.00856562,-0.00110708" Fn="1.87401,-15.7522" Ft="7.87609,0.937003" />
-        </Agent>
-        <Agent Id="3">
-            <Interaction ParentShape="4" ChildShape="0" TangentialRelativeDisplacement="-0.014449,-0.00107084" Fn="-1.03866,10.9581" Ft="-5.47907,-0.519329" />
-        </Agent>
-        <Wall ShapeId="2" WallId="0" CornerId="1" TangentialRelativeDisplacement="5.56437e-20,0.00187981" Ft="-5.87726e-15,-10.4114" Fn="-20.8227,1.15847e-14" />
-    </Agent>
-    <Agent Id="3">
-        <Wall ShapeId="2" WallId="0" CornerId="1" TangentialRelativeDisplacement="2.21771e-20,0.000800011" Ft="-0,-20.4459" Fn="-40.8918,0" />
-    </Agent>
-    <Agent Id="4">
-        <Wall ShapeId="3" WallId="0" CornerId="0" TangentialRelativeDisplacement="0.00114503,2.68642e-19" Ft="-17.0155,-2.49639e-14" Fn="4.92101e-14,-34.031" />
-        <Wall ShapeId="4" WallId="0" CornerId="0" TangentialRelativeDisplacement="0.0234234,5.68356e-19" Ft="-285.367,-0" Fn="2.01765e-13,-570.733" />
-    </Agent>
-    <Agent Id="5">
-        <Wall ShapeId="0" WallId="0" CornerId="2" TangentialRelativeDisplacement="0.0478101,-4.8409e-19" Ft="-17.6357,-0" Fn="0,-35.2714" />
-    </Agent>
-    <Agent Id="6">
-        <Wall ShapeId="0" WallId="0" CornerId="2" TangentialRelativeDisplacement="0.00153013,-4.37696e-20" Ft="-10.2514,4.56527e-15" Fn="-9.14726e-15,-20.5028" />
     </Agent>
 </Interactions>
 ```
-> **<span style="color: red">Important note</span>** The files give only one of the reciprocal interactions between two agents: it will only give the couples {math}`i,j` with {math}`i < j`.
 
-- (*mandatory*) ```<Interactions>``` and its closing tag ```</Interactions>``` enclose all data.
-  - (*mandatory*) ```<Agent>``` and its closing tag ```</Agent>``` enclose each agent. It contains the ```Id``` of the agent, which should be in the [Agents file](#agents). It corresponds to the index {math}`i` in the note above and will be name the "Parent".
-    - (*optional*) ```<Agent>``` and its closing tag ```</Agent>``` enclose each "Child" agent. It contains the ```Id``` of the agent, which should be in the [Agents file](#agents), and corresponds to the index {math}`j` above.
-      - (*mandatory*) For each couple, we can have several ```<Interaction>``` tags, as multiple shapes could touch each other. The tag contains the following:
-        - (*mandatory*) ```ParentShape``` refers to the ```Id``` of the shape of the Parent that is in touch with the Child, and that comes from the [Agents file](#agents);
-        - (*mandatory*) ```ChildShape``` refers to the ```Id``` of the shape of the Child that is in touch with ```ParentShape```, and that comes from the [Agents file](#agents);
-        - (*mandatory*) ```TangentialRelativeDisplacement``` (type ```std::pair<double>```) is the tangential spring displacement after applying the Coulomb limit. The next call restores this vector for the same pair of disks;
-        - (*mandatory*) ```Fn``` (type ```std::pair<double>```) is the normal force exerted on the ```ParentShape```, as a result of its contact with ```ChildShape```;
-        - (*mandatory*) ```Ft``` (type ```std::pair<double>```) is the tangential force exerted on the ```ParentShape```, as a result of its contact with ```ChildShape```.
-    - (*optional*) There will be a ```<Wall>``` tag for each contact between the Parent and a wall face:
-      - (*mandatory*) ```ShapeId``` is the Id of the shape of the Parent that is in contact with a wall;
-      - (*mandatory*) ```WallId``` (type ```unsigned```) is a number attributed to the ```<Wall>``` tags coming from the [Geometry file](#geometry);
-      - (*mandatory*) ```CornerId``` (type ```unsigned```) is a number attributed to the ```<Corner>``` tags coming from the [Geometry file](#geometry). In this context, it represents the wall face joining corner ```CornerId``` to corner ```CornerId + 1``` ;
-      - (*mandatory*) The same 3 fields as for the agent/agent interactions complete the ```<Wall>``` tag.
+The wall case in `test_saved_spring_after_sliding` reaches the Coulomb limit. The tangential displacement is the spring state **after** the friction correction.
+
+```xml
+<Interactions>
+    <Agent Id="0">
+        <Wall ShapeId="2" WallId="0" CornerId="1" TangentialRelativeDisplacement="-0,2.3728986885404998e-07" Fn="-561.9178388093228,0" Ft="-0,-0.56191783880932278" />
+    </Agent>
+</Interactions>
+```
+
+* Each contacting disk pair appears once. The outer and inner `Agent` elements identify the parent and child by their input IDs. Their order follows the active agents internally. Do not assume that the parent has the smaller external ID.
+* `ParentShape` and `ChildShape` are zero-based disk indices within the corresponding agents. Multiple disk pairs can belong to the same two agents.
+* For a wall, `ShapeId` is the parent's disk index. `WallId` is the zero-based position of the wall in the geometry file. `CornerId` selects the segment joining corners `CornerId` and `CornerId + 1`.
+* Each contact carries three two-component vectors in world coordinates. `TangentialRelativeDisplacement` is in metres. `Fn` and `Ft` are the normal and tangential forces on the parent in newtons. Reverse their signs for the reaction on the child.

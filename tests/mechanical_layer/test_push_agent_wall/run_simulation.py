@@ -76,7 +76,7 @@ for t in range(Ndt):
     # 2. Call the external mechanics engine, passing in the list of required XML files
     if Clibrary.CrowdMechanics(filesInput) != 0:
         print("Crowd mechanics engine failed!")
-        exit(0)
+        raise SystemExit(1)
 
     # 3. Save the updated AgentDynamics output to results folder (can be used for analysis later)
     copyfile("dynamic/" + agentDynamicsFilename, str(outputPath) + rf"/AgentDynamics output t={(t + 1) * dt:.1f}.xml")
@@ -94,7 +94,7 @@ for t in range(Ndt):
     XMLtree = ET.parse("dynamic/" + agentDynamicsFilename)
     agentsTree = XMLtree.getroot()
 
-    # -- Assign random forces/moments to each agent --
+    # -- Keep the external drive and torque at zero --
     for agent in agentsTree.findall("Agent"):
         # Create new <Dynamics> tag for the agent (as the output file doesn't have it)
         dyn_elem = agent.find("Dynamics")

@@ -240,3 +240,5 @@ def test_exponential_translation(df: pd.DataFrame) -> None:
     times = np.arange(55) / 10
     np.testing.assert_allclose(df["t"], times, atol=1e-8)
     np.testing.assert_allclose(df["vx"], 1.5 * np.exp(-rate * times), atol=5e-6, rtol=2e-5)
+    # The CSV rounds to six decimal places. Allow half a unit of rounding plus integration error.
+    np.testing.assert_allclose(df["x"], 1.0 + 1.5 * (-np.expm1(-rate * times)) / rate, atol=5.1e-7, rtol=0)

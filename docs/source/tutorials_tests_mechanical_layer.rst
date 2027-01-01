@@ -1,11 +1,14 @@
 How to test ``CrowdMechanics``
 ================================
 
-From ``tests/mechanical_layer``, run the eight scenarios and the restart tests with the compiled library:
+From the repository root on Linux or macOS, build the shared library
+and run all eight scenarios and the isolated tests.
 
 .. code-block:: bash
 
-   ./run_mechanical_tests.sh
+   cmake -S src/mechanical_layer -B src/mechanical_layer/build -DBUILD_SHARED_LIBS=ON
+   cmake --build src/mechanical_layer/build
+   bash tests/mechanical_layer/run_mechanical_tests.sh
 
 A failed assertion leaves the simulation frames available. The runner continues
 through the remaining scenarios, prints a summary and returns a nonzero exit
@@ -15,15 +18,15 @@ To run the tests and render the results, including failed scenarios, use:
 
 .. code-block:: bash
 
-   ./run_mechanical_tests.sh --videos
+   bash tests/mechanical_layer/run_mechanical_tests.sh --videos
 
-Each run creates a separate ``movies/review.*`` folder with ``results.txt`` and
+Each video run creates a folder under ``tests/mechanical_layer/movies/review.*`` with ``results.txt`` and
 the available movies. The report is opened before pytest starts. Its timestamp
 lets the renderer reject leftover frames from previous runs. The runner
 appends the test results after rendering and leaves the reference movies
 in ``movies/`` untouched.
 To render existing XML frames without rerunning pytest, run
-``./make_tests_videos.sh`` separately. Those frames may come from an earlier run.
+``bash tests/mechanical_layer/make_tests_videos.sh`` separately. Those frames may come from an earlier run.
 
 .. note::
 
@@ -73,11 +76,15 @@ The eight test scenarios are as follows:
 
 5. **Agent translating and relaxing** (``test_t_translation`` folder)
 
-   Compare the horizontal speed with :math:`1.5\exp(-2t)` in m/s.
+   Check :math:`v_x(t)=1.5\exp(-2t)` in m/s and
+   :math:`x(t)=1+0.75(1-\exp(-2t))` in metres for 55 input frames.
 
 6. **Agent rotating and relaxing** (``test_t_rotation`` folder)
 
-   Compare the angular speed with :math:`1.5\exp(-2t)` in rad/s.
+   Check :math:`\omega(t)=1.5\exp(-2t)` in rad/s and
+   :math:`\theta(t)=0.75(1-\exp(-2t))` in radians for 40 input frames.
+   Both relaxation tests include the slow tail where the engine switches
+   to free motion. The CSV stores six decimal places.
 
 7. **Near-pure rolling between agents** (``test_tangential_spring_agent_agent`` folder)
 
@@ -90,8 +97,8 @@ The eight test scenarios are as follows:
 
    Check residual slip and the elastic part of the tangential force.
 
-Contact history and substeps
-----------------------------
+Contact history and time integration
+------------------------------------
 
 Run the restart checks alone from the repository root after building the library.
 
@@ -111,6 +118,16 @@ are then separated and inactive, the previous history must disappear.
 Free decay gives an independent clock. At a damping rate of one per second,
 a call of 0.04 s must advance exactly 8000 steps of 5 microseconds. Separate
 tests check that zero intervals and a fractional step count are rejected.
+An invalid contact file must return an error to the Python caller and
+leave the input dynamics intact.
+
+* A preloaded spring in sticking contact must advance once per Verlet step.
+  With a tangential speed of 0.01 m/s and steps of 1 or 0.1 microseconds,
+  the increment must agree with :math:`v_t\Delta t` to within 0.1%.
+  At a wall endpoint the spring must also stay perpendicular to the normal.
+* For two colliding agents, subtract each agent's own floor drag from its
+  momentum change. The residual sum of contact forces along the impact
+  axis must be below :math:`10^{-7}` N for equal and unequal damping rates.
 
 How the contact tests distinguish sliding from rolling
 ------------------------------------------------------
@@ -118,9 +135,10 @@ How the contact tests distinguish sliding from rolling
 The four runs use the original five-disk shapes and the material file of
 each scenario. The sliding and rolling scenarios already have different
 contact laws. No driver or fixture edits their material coefficients.
-The white dot marks a point fixed to one shoulder. Movies use one frame
-per 0.1 s of physical time. Both runs start with zero spin. All positions
-and angles are integrated by the engine.
+The black arrow labelled :math:`F_p` shows the direction of the mobile
+agent's applied force. Its length is fixed within each movie. Each frame
+shows the input to a 0.1 s interval. The contact measurements use the
+output at the end of that interval. All four runs start with zero spin.
 
 Agent against a wall
 ^^^^^^^^^^^^^^^^^^^^^
@@ -163,13 +181,16 @@ The two runs use the same initial state and loads from
   The first second of sliding checks the analytic approach including
   the XML restarts. Angular damping rates are 250 per second for the
   supports, 60 for sliding and 0.23 for rolling on the moving agent.
-* Check the entire trajectory. Horizontal speed must exceed the absolute
-  vertical speed and the agent must advance at least 25 cm after the
-  first second. Sliding allows less than one degree of rotation. Rolling
-  requires a forward turn of at least 90 degrees.
+* Both runs require positive horizontal velocity at every output and
+  more than 25 cm of forward travel after the first second. Horizontal
+  speed must exceed absolute vertical speed on loaded frames for sliding
+  and on every frame for rolling. Sliding allows less than one degree of
+  rotation. Rolling requires more than 90 degrees of forward rotation
+  after 1 s, with no reversal from 1.1 s onwards.
 * The first recorded contact must occur after 1 s and by 3 s. From that point
   through the final output, at least 85% of frames must contain contact.
-  Consecutive contact times must be at most 0.7 s apart. On each frame
+  The largest interval between contacts, including the gap from the
+  last contact to the final output, must be at most 0.7 s. On each frame
   without contact after the first second, check all 25 disk pairs. The
   clearance must stay below 2 mm during the initial rebound and below
   1.5 mm after the first recorded contact. For any overlap on such a
@@ -179,18 +200,22 @@ The two runs use the same initial state and loads from
 
 The wall reaction is an external force. Separate tests of linear and
 angular momentum use a free pair in a temporary directory with a common
-damping rate of 2 per second. They leave the movie frames intact.
+damping rate of 2 per second. The linear balance starts from
+``AgentDynamics_free_pair_slip.xml``. The angular balance starts from
+``AgentDynamics_test_tangential_spring_agent_agent.xml``. Neither changes
+the initial state used for the movies.
 
 Contact measurements
 ^^^^^^^^^^^^^^^^^^^^
 
-The tests use the actual number of frames. Adjusting ``Ndt`` changes the
+The four sliding and rolling tests use the actual number of frames. Adjusting ``Ndt`` changes the
 observed interval. Ensure the agent has space to complete that interval
 before reaching another wall or agent. A run must still be long enough
 to demonstrate the expected displacement or rotation.
 
 The tests match ``AgentDynamics`` and ``AgentInteractions`` at 0.1 s intervals.
-Every reported disk contact contributes one row to ``inputCSV/contact.csv``.
+Each disk contact of the pair or ramp under study contributes one row to
+``inputCSV/contact.csv``. Wall reactions on the support are checked separately.
 Frames without contact have no slip measurement. Simultaneous contacts
 are retained separately and count as a single frame for contact coverage.
 
@@ -211,14 +236,19 @@ translation must exceed 5 mm/s. The columns ``translation``, ``rotation`` and
 
 * **Sliding** limits :math:`(|b_i|+|b_j|)/u` to 5%. Friction must oppose
   slip at the Coulomb limit. The wall test checks every contact. For a
-  pair the ratio must pass at least 95% of the time and the ratio of
+  pair the ratio must pass on at least 95% of contact samples and the ratio of
   sums must also pass.
 * **Rolling** requires :math:`|s|/u < 0.01` on at least 95% of contacts
-  and :math:`\sum |s| / \sum u < 0.01` including the peaks. Relative spin
-  must exceed 0.02 rad/s in magnitude. Check the spring force against
-  the saved displacement after accounting for viscous force and the
-  Coulomb limit. Require an elastic force above 0.1 N at each wall
-  sample or in root mean square for sticking pair contacts.
+  and :math:`\sum |s| / \sum u < 0.01` including the peaks. The mobile
+  agent must use at least three disks. The wall test requires positive
+  spin above 0.02 rad/s. The pair test uses the absolute relative spin.
+  Compare the measured tangential force with the saved spring force plus
+  viscous drag. The absolute tolerances are 0.02 N at the wall and 0.002 N
+  for the pair. The force must stay below 95% of the Coulomb limit at
+  every wall sample and on at least 95% of pair samples. The pair also
+  checks the limit at every sample with a relative allowance of 0.01%.
+  Require an elastic force above 0.1 N in magnitude at each wall sample
+  or in root mean square for sticking pair contacts.
 
 These checks resolve the output time scale. During unloading the sum of
 the elastic and viscous normal forces can become nonpositive before the

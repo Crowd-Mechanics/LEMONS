@@ -386,9 +386,10 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
         if (h > 0.)
         {
             double angvel_neigh = AtTimen ? wn[cpt_neigh] : wn[cpt_neigh] + dt_mech * taun[cpt_neigh];
-            double2 velagent_neigh =   //  Velocity of the CM of the neighbouring pedestrian neighbour
+            const double UnmZetadt_neigh = 1.0 - dt_mech * damping[cpt_neigh].first;
+            double2 velagent_neigh =   //  Velocity of the CM of the neighbouring pedestrian
                 AtTimen ? vgn[cpt_neigh]
-                        : UnmZetadt * vgn[cpt_neigh] + dt_mech * (Fp[cpt_neigh] + Forthon[cpt_neigh] + Ftn[cpt_neigh]);
+                        : UnmZetadt_neigh * vgn[cpt_neigh] + dt_mech * (Fp[cpt_neigh] + Forthon[cpt_neigh] + Ftn[cpt_neigh]);
             double2 velshape_neigh = velagent_neigh + (angvel_neigh ^ delta_GtoS_neigh);
 
             double2 n_ij;
@@ -409,11 +410,10 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
             double2 vortho_ij = (vij % n_ij) * n_ij;
             double2 vt_ij = vij - vortho_ij;
 
-            //  If the map does not contain this pair ie the slip is not initialized, we initialize it
-            //  Otherwise: we increment it
+            //  Initialize new contacts at zero. Advance the spring only at n+1.
             if (!slip.contains({cpt_shape, cpt_shape_neigh}))
                 slip[{cpt_shape, cpt_shape_neigh}] = double2(0., 0.);
-            else
+            else if (!AtTimen)
             {
                 double2 slip_prime = slip[{cpt_shape, cpt_shape_neigh}];
                 //  Rotation of the slip to take into account the rotation of the contact reference frame
@@ -508,11 +508,10 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
                 double2 vortho_iw = (viw % n_iw) * n_iw;
                 double2 vt_iw = viw - vortho_iw;
 
-                //  If the map does not contain this pair ie the slip is not initialized, we initialize it
-                //  Otherwise: we increment it
+                //  Initialize new contacts at zero. Advance the spring only at n+1.
                 if (!slip_wall.contains({cpt_shape, iobs, iwall}))
                     slip_wall[{cpt_shape, iobs, iwall}] = double2(0., 0.);
-                else
+                else if (!AtTimen)
                 {
                     double2 slip_wall_prime = slip_wall[{cpt_shape, iobs, iwall}];
                     //  Rotation of the slip to take into account the rotation of the contact reference frame
@@ -523,7 +522,7 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
                     {
                         slip_wall_new = (!slip_wall_prime / !slip_wall_projected) * slip_wall_projected;
                     }
-                    slip_wall[{cpt_shape, iobs, iwall}] = slip_wall[{cpt_shape, iobs, iwall}] + dt_mech * vt_iw;
+                    slip_wall[{cpt_shape, iobs, iwall}] = slip_wall_new + dt_mech * vt_iw;
                 }
 
                 uint32_t shapeMaterialId = shapesMaterial[active_shapeIDshape_crowd[cpt_shape]];
