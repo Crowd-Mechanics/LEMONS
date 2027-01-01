@@ -142,7 +142,52 @@ def _contact_geometry(bodies: list[ET.Element], states: list[ET.Element], contac
     return normal, point, overlap
 
 
-def _samples(time: float, bodies: list[ET.Element]) -> list[dict[str, float]]:
+def _unloaded_gap(bodies: list[ET.Element], states: list[ET.Element]) -> float:
+    """
+    Check all disk pairs for a missed compressive load on a frame without contact.
+
+    Parameters
+    ----------
+    bodies : list[ET.Element]
+        The two five-disk agents made of the same material.
+    states : list[ET.Element]
+        Positions, velocities and spins at the end of the step.
+
+    Returns
+    -------
+    float
+        Smallest signed clearance in metres, negative during overlap.
+    """
+    disks = [[_disk(body, state, j) for j in range(5)] for body, state in zip(bodies, states, strict=True)]
+    gap = math.inf
+    for a, ra in disks[0]:
+        for b, rb in disks[1]:
+            distance = float(np.linalg.norm(a - b))
+            overlap = ra + rb - distance
+            gap = min(gap, -overlap)
+            if overlap <= 0:
+                continue
+            # A separating spring can unload before the disks cease to overlap.
+            # Spin about the disk centre contributes no velocity along the normal.
+            normal = (a - b) / distance
+            speeds = []
+            for center, state in zip((a, b), states, strict=True):
+                x, y = center - _vector(state, "Position")
+                velocity = _vector(state, "Velocity") + float(state.attrib["Omega"]) * np.array([-y, x])
+                speeds.append(float(velocity @ normal))
+            materials = ET.parse("static/Materials.xml")
+            material = materials.find(".//Material[@Id='human_naked']")
+            law = materials.find(".//Contact[@Id1='human_naked'][@Id2='human_naked']")
+            assert material is not None and law is not None
+            young = float(material.attrib["YoungModulus"])
+            shear = float(material.attrib["ShearModulus"])
+            stiffness = 2 * shear**2 / (4 * shear - young)
+            load = stiffness * overlap - float(law.attrib["GammaNormal"]) * (speeds[0] - speeds[1])
+            assert load <= 0, f"Missing compressive contact ({load} N)"
+    return gap
+
+
+def _samples(time: float, bodies: list[ET.Element], *, before_contact: bool) -> list[dict[str, float]]:
     """
     Match dynamics and forces at the end of the same simulation step.
 
@@ -152,6 +197,8 @@ def _samples(time: float, bodies: list[ET.Element]) -> list[dict[str, float]]:
         End time of the output interval in seconds.
     bodies : list[ET.Element]
         Static agent definitions ordered as in the interaction.
+    before_contact : bool
+        Whether the first loaded frame has yet to be recorded.
 
     Returns
     -------
@@ -171,11 +218,9 @@ def _samples(time: float, bodies: list[ET.Element]) -> list[dict[str, float]]:
         matches = interactions.findall("./Agent[@Id='1']/Agent[@Id='2']/Interaction")
         assert len(matches) == len(interactions.findall(".//Interaction")), f"Unexpected partner at {time} s"
         if not matches and time > 1.0:
-            # At a disk change the two bodies can separate briefly. Bound the actual
-            # clearance independently so missing interaction data cannot look like a rebound.
-            disks = [[_disk(body, state, j) for j in range(5)] for body, state in zip(bodies, states, strict=True)]
-            gap = min(np.linalg.norm(a - b) - ra - rb for a, ra in disks[0] for b, rb in disks[1])
-            assert -1e-10 <= gap < 0.0015, (time, gap)
+            # The initial rebound can be larger than a subsequent disk change.
+            gap = _unloaded_gap(bodies, states)
+            assert gap < (0.002 if before_contact else 0.0015), (time, gap)
     else:
         matches = interactions.findall("./Agent[@Id='0']/Wall")
         assert matches and all(item.attrib["WallId"] == "0" for item in matches), f"Lost ramp at {time} s"
@@ -219,7 +264,7 @@ def _sample(time: float, bodies: list[ET.Element], states: list[ET.Element], con
         omega -= other_omega
 
     fn, ft = _vector(contact, "Fn"), _vector(contact, "Ft")
-    # The interaction XML rounds the force components to six significant digits.
+    # Check each force against the contact frame reconstructed from the disk geometry.
     assert abs(fn @ tangent) < 1e-4 * np.linalg.norm(fn)
     assert abs(ft @ normal) < 1e-4 * np.linalg.norm(ft)
     sample = {
@@ -269,7 +314,9 @@ def contacts(df: pd.DataFrame) -> pd.DataFrame:
     for index in range(len(bodies)):
         np.testing.assert_allclose(df.loc[df["ID"] == index, "t"], np.arange(steps) / 10, atol=1e-8)
     moving = bodies[1:] if pair else bodies
-    rows = [row for step in range(1, steps + 1) for row in _samples(step / 10, moving)]
+    rows: list[dict[str, float]] = []
+    for step in range(1, steps + 1):
+        rows.extend(_samples(step / 10, moving, before_contact=not rows))
     assert rows, "No measured contact"
     samples = pd.DataFrame(rows).set_index("t")
     if pair:
@@ -296,8 +343,8 @@ def contacts(df: pd.DataFrame) -> pd.DataFrame:
         young = float(material.attrib["YoungModulus"])
         shear = float(material.attrib["ShearModulus"])
         compliance += (6 * shear - young) / (8 * shear**2)
-    # The saved extension precedes the Coulomb cap. Use it only in the sticking regime.
-    samples["trial_spring"] = -samples["extension"] / compliance
+    # The saved displacement includes the Coulomb correction.
+    samples["spring"] = -samples["extension"] / compliance
     samples.to_csv("inputCSV/contact.csv")
     assert np.isfinite(samples.to_numpy()).all()
     # The normal load can drop as a shoulder leaves the ramp. Keep every sample
@@ -385,7 +432,8 @@ def free_pair(tmp_path_factory: pytest.TempPathFactory) -> pd.DataFrame:
     bodies.write(work / "static/Agents.xml")
     root = Path(__file__).resolve().parent
     driver = root / "test_push_agent_wall/contact_probe.py"
-    state = ET.parse(root / "initial_agent_dynamics_files" / f"AgentDynamics_{Path.cwd().name}.xml")
+    name = "free_pair_slip" if Path.cwd().name == "test_slip_agent_agent" else Path.cwd().name
+    state = ET.parse(root / "initial_agent_dynamics_files" / f"AgentDynamics_{name}.xml")
     path = work / "dynamic/AgentDynamics.xml"
     loads = {a.attrib["Id"]: a.find("Dynamics") for a in state.findall("Agent")}
     rows = []

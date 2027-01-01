@@ -29,20 +29,18 @@
 
 #include <sys/stat.h>
 
-#include <array>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
-#include <map>
-#include <set>
+#include <limits>
 #include <string>
 #include <tuple>
-#include <unordered_set>
 #include <vector>
 
 #include "../3rdparty/tinyxml/tinyxml2.h"
 
-using std::list, std::map, std::set, std::vector, std::string, std::tuple, std::pair, std::cout, std::cerr, std::endl, std::ofstream,
-    std::fmin, std::runtime_error;
+using std::list, std::vector, std::string, std::tuple, std::pair, std::cout, std::cerr, std::endl, std::ofstream, std::fmin,
+    std::runtime_error;
 
 /**
  * @brief Constructor for the MechanicalLayer class.
@@ -163,7 +161,9 @@ MechanicalLayer::MechanicalLayer(list<Agent*>& mech_active_agents)
             throw runtime_error("Issue while reading interactions file");
 
     /*  MECHANICAL Loop */
-    for (unsigned t = 0; t < static_cast<unsigned>(dt / dt_mech); t++)
+    // readParameters checked the ratio. Truncation can lose a step (e.g. 0.04 / 5e-6).
+    const auto steps = static_cast<unsigned>(std::round(dt / dt_mech));
+    for (unsigned t = 0; t < steps; t++)
     {
         loop();
     }
@@ -182,7 +182,7 @@ MechanicalLayer::MechanicalLayer(list<Agent*>& mech_active_agents)
     }
 
     /*  Output the interactions file */
-    generateInteractionsOutputFile(interactionsFile, existsContacts());
+    generateInteractionsOutputFile(interactionsFile);
 }
 
 /**
@@ -234,6 +234,13 @@ int MechanicalLayer::readInteractionsInputFile(const std::string& interactionsFi
             cerr << "Error: Agents must have an Id in file " << interactionsFile << endl;
             return EXIT_FAILURE;
         }
+        // An agent that has left contact may no longer be in the active subset.
+        const auto parent = agentIds.find(agentMap.at(agent1ExternId));
+        if (parent == agentIds.end())
+        {
+            agent1Element = agent1Element->NextSiblingElement("Agent");
+            continue;
+        }
         //  Interactions with other agents
         const tinyxml2::XMLElement* agent2Element = agent1Element->FirstChildElement("Agent");
         while (agent2Element)
@@ -243,6 +250,12 @@ int MechanicalLayer::readInteractionsInputFile(const std::string& interactionsFi
             {
                 cerr << "Error: Agents must have an Id in file " << interactionsFile << endl;
                 return EXIT_FAILURE;
+            }
+            const auto child = agentIds.find(agentMap.at(agent2ExternId));
+            if (child == agentIds.end())
+            {
+                agent2Element = agent2Element->NextSiblingElement("Agent");
+                continue;
             }
             //  Read interactions
             const tinyxml2::XMLElement* interactionElement = agent2Element->FirstChildElement("Interaction");
@@ -272,8 +285,8 @@ int MechanicalLayer::readInteractionsInputFile(const std::string& interactionsFi
                     cerr << "Error: Could not parse components of tangential relative displacement in " << interactionsFile << endl;
                     return EXIT_FAILURE;
                 }
-                uint32_t cpt_shape = agentIDshape[agentIds[agentMap[agent1ExternId]]] + shapeParent;
-                uint32_t cpt_shape_neigh = agentIDshape[agentIds[agentMap[agent2ExternId]]] + shapeChild;
+                uint32_t cpt_shape = agentIDshape[parent->second] + shapeParent;
+                uint32_t cpt_shape_neigh = agentIDshape[child->second] + shapeChild;
 
                 slip[{cpt_shape, cpt_shape_neigh}] = inputSlip;
                 slip[{cpt_shape_neigh, cpt_shape}] = -1 * inputSlip;
@@ -318,7 +331,7 @@ int MechanicalLayer::readInteractionsInputFile(const std::string& interactionsFi
                      << interactionsFile << endl;
                 return EXIT_FAILURE;
             }
-            uint32_t cpt_shape = agentIDshape[agentIds[agentMap[agent1ExternId]]] + shape;
+            uint32_t cpt_shape = agentIDshape[parent->second] + shape;
             slip_wall[{cpt_shape, iobs, iwall}] = inputSlipWall;
 
             wallElement = wallElement->NextSiblingElement("Wall");
@@ -368,6 +381,7 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
         double distance(!r_ij);
         double h(radius[cpt_shape] + radius[cpt_shape_neigh] - distance);   //  Indentation
 
+        const ContactKey contact{cpt_agent, cpt_neigh, cpt_shape, cpt_shape_neigh};
         //  If the two shapes are in contact:
         if (h > 0.)
         {
@@ -410,10 +424,6 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
                     slip_new = (!slip_prime / !slip_projected) * slip_projected;
                 slip[{cpt_shape, cpt_shape_neigh}] = slip_new + dt_mech * vt_ij;
             }
-            //  For the output Interactions file:
-            //  We will only put the N(N-1)/2 pairs, ie cpt_shape_neigh>cpt_shape
-            if (!interactionsOutput.contains({cpt_shape_neigh, cpt_shape}))
-                interactionsOutput[{cpt_shape, cpt_shape_neigh}][SLIP] = slip[{cpt_shape, cpt_shape_neigh}];
 
             uint32_t shapeMaterialId = shapesMaterial[active_shapeIDshape_crowd[cpt_shape]];
             uint32_t shapeNeighbourMaterialId = shapesMaterial[active_shapeIDshape_crowd[cpt_shape_neigh]];
@@ -430,12 +440,10 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
             if ((fnij % n_ij) <= 0.)
             {
                 slip.erase({cpt_shape, cpt_shape_neigh});
-                interactionsOutput.erase({cpt_shape, cpt_shape_neigh});
+                interactionsOutput.erase(contact);
                 continue;
             }
             fortho = fortho + fnij;
-            if (!interactionsOutput.contains({cpt_shape_neigh, cpt_shape}))
-                interactionsOutput[{cpt_shape, cpt_shape_neigh}][FORCE_ORTHO] = fnij;
 
             /*  Tangential interactions */
             double k_t = binaryProperties[STIFFNESS_TANGENTIAL][shapeMaterialId][shapeNeighbourMaterialId];
@@ -453,8 +461,9 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
             else
                 ftij = ftij_static;
             ft = ft + ftij;
-            if (!interactionsOutput.contains({cpt_shape_neigh, cpt_shape}))
-                interactionsOutput[{cpt_shape, cpt_shape_neigh}][FORCE_TAN] = ftij;
+            // Save each pair once, with the spring state after the Coulomb limit.
+            if (cpt_agent < cpt_neigh)
+                interactionsOutput[contact] = {slip.at({cpt_shape, cpt_shape_neigh}), fnij, ftij};
 
             /*  Torque  */
             double torqnij = (1. ^ dcG) % fnij;
@@ -467,10 +476,7 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
             if (slip.contains({cpt_shape, cpt_shape_neigh}))
             {
                 slip.erase({cpt_shape, cpt_shape_neigh});
-                if (interactionsOutput.contains({cpt_shape, cpt_shape_neigh}))
-                    interactionsOutput.erase({cpt_shape, cpt_shape_neigh});
-                else if (interactionsOutput.contains({cpt_shape_neigh, cpt_shape}))
-                    interactionsOutput.erase({cpt_shape_neigh, cpt_shape});
+                interactionsOutput.erase(contact);
             }
         }
     }
@@ -519,8 +525,6 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
                     }
                     slip_wall[{cpt_shape, iobs, iwall}] = slip_wall[{cpt_shape, iobs, iwall}] + dt_mech * vt_iw;
                 }
-                //  For the Interactions output file:
-                interactionsOutputWall[{cpt_shape, iobs, iwall}][SLIP] = slip_wall[{cpt_shape, iobs, iwall}];
 
                 uint32_t shapeMaterialId = shapesMaterial[active_shapeIDshape_crowd[cpt_shape]];
                 uint32_t obstacleMaterialId = obstaclesMaterial[iobs];
@@ -540,7 +544,6 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
                     continue;
                 }
                 fortho = fortho + fniw;
-                interactionsOutputWall[{cpt_shape, iobs, iwall}][FORCE_ORTHO] = fniw;
 
                 /*  Tangential interactions  */
                 double k_t_wall = binaryProperties[STIFFNESS_TANGENTIAL][shapeMaterialId][obstacleMaterialId];
@@ -560,7 +563,8 @@ tuple<double2, double2, double> MechanicalLayer::get_interactions(unsigned cpt_s
                     ftiw = ftiw_static;
                 }
                 ft = ft + ftiw;
-                interactionsOutputWall[{cpt_shape, iobs, iwall}][FORCE_TAN] = ftiw;
+                // The next call must restore the capped spring at the wall too.
+                interactionsOutputWall[{cpt_shape, iobs, iwall}] = {slip_wall.at({cpt_shape, iobs, iwall}), fniw, ftiw};
 
                 /*  Torque  */
                 double torqniw = (1. ^ dcG) % fniw;
@@ -685,142 +689,64 @@ void MechanicalLayer::loop()
 }
 
 /**
- * @brief For output: do contacts exist?
+ * @brief Save loaded contacts, including purely normal ones, for the next call.
  *
- * @return true if so (with agents/with walls)
+ * @param interactionsFile XML file containing the contact history.
  */
-pair<bool, bool> MechanicalLayer::existsContacts()
+void MechanicalLayer::generateInteractionsOutputFile(const string& interactionsFile)
 {
-    bool agentContact = false;
-    bool wallContact = false;
-
-    for (auto const& [key, value] : slip)
-    {
-        if (value != double2(0., 0.))
-        {
-            agentContact = true;
-            break;
-        }
-    }
-    for (auto const& [key, value] : slip_wall)
-    {
-        if (value != double2(0., 0.))
-        {
-            wallContact = true;
-            break;
-        }
-    }
-    return {agentContact, wallContact};
-}
-
-/**
- * @brief Outputs interactions between shapes.
- *
- * @param interactionsFile The name of the file to be written.
- * @param exists A boolean saying if there exists agent-agent or agent-wall contacts
- *
- */
-void MechanicalLayer::generateInteractionsOutputFile(const string& interactionsFile, const pair<bool, bool>& exists)
-{
-    if (!exists.first && !exists.second)
+    if (interactionsOutput.empty() && interactionsOutputWall.empty())
     {
         // The next call reads this file. Do not restore a released tangential spring.
         std::filesystem::remove(interactionsFile);
         return;
     }
 
-    ofstream outputDoc;
-    outputDoc.open(interactionsFile);
-
+    ofstream outputDoc(interactionsFile);
+    outputDoc.precision(std::numeric_limits<double>::max_digits10);
     outputDoc << R"(<?xml version="1.0" encoding="utf-8"?>)" << endl;
     outputDoc << "<Interactions>" << endl;
 
-    /*  Loop over active agents */
-    set<unsigned> parent;                        //  Variable to remember if we have opening tags for parents
-    set<pair<unsigned, unsigned>> parentChild;   //  Variable to remember if we have an opening child tag
-    for (uint32_t a = 0; a < nb_active_agents; a++)
+    // The reader requires the displacement even when it is zero.
+    const auto writeContact = [&outputDoc](const auto& output)
     {
-        //  First, collisions with agents
-        if (exists.first && !interactionsOutput.empty())
-        {
-            for (auto iterator = interactionsOutput.begin(); iterator != interactionsOutput.end();)
-            {
-                auto shape = iterator->first.first;
-                const uint32_t agent = active_shapeIDagent[shape];
-                if (agent > a)
-                    break;
-                //  If we're here, agent = a
-                auto output = iterator->second;
-                if (output[SLIP] == double2(0., 0.) && output[FORCE_ORTHO] == double2(0., 0.) && output[FORCE_TAN] == double2(0., 0.))
-                    continue;
-                if (!parent.contains(a))
-                {
-                    if (!parent.empty())
-                        outputDoc << "    </Agent>" << endl;
-                    outputDoc << "    <Agent Id=\"" << agentMapInverse[agentActiveIds[agent]] << "\">" << endl;
-                    parent.insert(a);
-                }
-                auto shapeNeighbour = iterator->first.second;
-                const uint32_t neighbour = active_shapeIDagent[shapeNeighbour];
-                if (!parentChild.contains({agent, neighbour}))
-                {
-                    if (!parentChild.empty() && parentChild.rbegin()->first == agent)
-                        //  We have switched to another child within the same agent -> insert child closing tag
-                        outputDoc << "        </Agent>" << endl;
-                    outputDoc << "        <Agent Id=\"" << agentMapInverse[agentActiveIds[neighbour]] << "\">" << endl;
-                    parentChild.insert({agent, neighbour});
-                }
-                outputDoc << "            <Interaction ParentShape=\"" << (shape - agentIDshape[agentActiveIds[agent]]) << "\" "
-                          << "ChildShape=\"" << (shapeNeighbour - agentIDshape[agentActiveIds[neighbour]]) << "\" ";
-                if (output[SLIP] != double2(0., 0.))
-                    outputDoc << "TangentialRelativeDisplacement=\"" << output[SLIP].first << "," << output[SLIP].second << "\" ";
-                if (output[FORCE_ORTHO] != double2(0., 0.))
-                    outputDoc << "Fn=\"" << output[FORCE_ORTHO].first << "," << output[FORCE_ORTHO].second << "\" ";
-                if (output[FORCE_TAN] != double2(0., 0.))
-                    outputDoc << "Ft=\"" << output[FORCE_TAN].first << "," << output[FORCE_TAN].second << "\" ";
-                outputDoc << "/>" << endl;
-                interactionsOutput.erase(iterator++);
-            }
-            if (!parentChild.empty() && parentChild.rbegin()->first == a)
-                //  If there were entries for the current agent, we need to close the last Agent child
-                outputDoc << "        </Agent>" << endl;
-        }
-        //  Second, collision with walls
-        if (exists.second && !interactionsOutputWall.empty())
-        {
-            for (auto iterator = interactionsOutputWall.begin(); iterator != interactionsOutputWall.end();)
-            {
-                auto key = iterator->first;
-                const uint32_t shape = get<0>(key);
-                const uint32_t agent = active_shapeIDagent[shape];
-                //  If the current element of interactionsOutputWall is not the same as the last parent, end
-                if (agent > a)
-                    break;
-                auto output = iterator->second;
-                if (output[0] == double2(0., 0.) && output[1] == double2(0., 0.) && output[2] == double2(0., 0.))
-                    continue;
-                if (!parent.contains(a))
-                {
-                    if (!parent.empty())
-                        outputDoc << "    </Agent>" << endl;
-                    outputDoc << "    <Agent Id=\"" << agentMapInverse[agentActiveIds[agent]] << "\">" << endl;
-                    parent.insert(a);
-                }
-                outputDoc << "        <Wall ShapeId=\"" << (shape - agentIDshape[agentActiveIds[agent]]) << "\" "
-                          << "WallId=\"" << get<1>(key) << "\" CornerId=\"" << get<2>(key) << "\" ";
-                outputDoc << "TangentialRelativeDisplacement=\"" << output[SLIP].first << "," << output[SLIP].second << "\" ";
-                if (output[FORCE_ORTHO] != double2(0., 0.))
-                    outputDoc << "Fn=\"" << output[FORCE_ORTHO].first << "," << output[FORCE_ORTHO].second << "\" ";
-                if (output[FORCE_TAN] != double2(0., 0.))
-                    outputDoc << "Ft=\"" << output[FORCE_TAN].first << "," << output[FORCE_TAN].second << "\" ";
-                outputDoc << "/>" << endl;
-                //  Erase the entry in slip_wall to make the next sequential search "easier"
-                interactionsOutputWall.erase(iterator++);
-            }
-        }
-    }
-    outputDoc << "    </Agent>" << endl;
-    outputDoc << "</Interactions>";
+        outputDoc << "TangentialRelativeDisplacement=\"" << output[SLIP].first << "," << output[SLIP].second << "\" ";
+        outputDoc << "Fn=\"" << output[FORCE_ORTHO].first << "," << output[FORCE_ORTHO].second << "\" ";
+        outputDoc << "Ft=\"" << output[FORCE_TAN].first << "," << output[FORCE_TAN].second << "\" ";
+        outputDoc << "/>" << endl;
+    };
 
-    outputDoc.close();
+    // Only the XML identifiers use global indices. Disk offsets refer to the active subset.
+    auto contact = interactionsOutput.cbegin();
+    auto wall = interactionsOutputWall.cbegin();
+    for (unsigned a = 0; a < nb_active_agents; ++a)
+    {
+        if ((contact == interactionsOutput.cend() || get<0>(contact->first) != a) &&
+            (wall == interactionsOutputWall.cend() || active_shapeIDagent[get<0>(wall->first)] != a))
+            continue;
+        outputDoc << "    <Agent Id=\"" << agentMapInverse[agentActiveIds[a]] << "\">" << endl;
+        while (contact != interactionsOutput.cend() && get<0>(contact->first) == a)
+        {
+            const auto neighbour = get<1>(contact->first);
+            outputDoc << "        <Agent Id=\"" << agentMapInverse[agentActiveIds[neighbour]] << "\">" << endl;
+            do
+            {
+                outputDoc << "            <Interaction ParentShape=\"" << (get<2>(contact->first) - agentIDshape[a]) << "\" "
+                          << "ChildShape=\"" << (get<3>(contact->first) - agentIDshape[neighbour]) << "\" ";
+                writeContact(contact->second);
+                ++contact;
+            } while (contact != interactionsOutput.cend() && get<0>(contact->first) == a && get<1>(contact->first) == neighbour);
+            outputDoc << "        </Agent>" << endl;
+        }
+        while (wall != interactionsOutputWall.cend() && active_shapeIDagent[get<0>(wall->first)] == a)
+        {
+            const auto& [shape, obstacle, segment] = wall->first;
+            outputDoc << "        <Wall ShapeId=\"" << (shape - agentIDshape[a]) << "\" "
+                      << "WallId=\"" << obstacle << "\" CornerId=\"" << segment << "\" ";
+            writeContact(wall->second);
+            ++wall;
+        }
+        outputDoc << "    </Agent>" << endl;
+    }
+    outputDoc << "</Interactions>";
 }

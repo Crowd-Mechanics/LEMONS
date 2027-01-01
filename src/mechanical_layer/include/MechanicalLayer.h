@@ -28,6 +28,10 @@
 #ifndef SRC_MECHANICAL_LAYER_INCLUDE_MECHANICALLAYER_H_
 #define SRC_MECHANICAL_LAYER_INCLUDE_MECHANICALLAYER_H_
 
+#include <array>
+#include <map>
+#include <tuple>
+
 #include "Agent.h"
 #include "Global.h"
 
@@ -91,15 +95,16 @@ struct MechanicalLayer
     //    - a copy of slip
     //    - fortho from shape to shape
     //    - ft from shape to shape
-    std::map<std::pair<unsigned, unsigned>, std::array<double2, 3>> interactionsOutput;
+    // Group contacts by active agent pair before ordering their disks in the restart XML.
+    using ContactKey = std::tuple<unsigned, unsigned, unsigned, unsigned>;
+    std::map<ContactKey, std::array<double2, 3>> interactionsOutput;
     std::map<std::tuple<unsigned, int, int>, std::array<double2, 3>> interactionsOutputWall;
 
     std::tuple<double2, double2, double> get_interactions(unsigned cpt_shape, bool AtTimen);
     void loop();
     //  AgentInteractions is an input and output file (ie "dynamic") of this process
     int readInteractionsInputFile(const std::string& interactionsFile);
-    std::pair<bool, bool> existsContacts();   //  Do contacts exist?
-    void generateInteractionsOutputFile(const std::string& interactionsFile, const std::pair<bool, bool>& exists);
+    void generateInteractionsOutputFile(const std::string& interactionsFile);
 
    public:
     /// Constructor for the MechanicalLayer class.

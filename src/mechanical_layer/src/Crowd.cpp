@@ -28,6 +28,7 @@
 #include "Crowd.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <vector>
@@ -307,6 +308,11 @@ void handleMechanicalLayer(const std::string& dynamicsFile)
         {
             exit(EXIT_FAILURE);
         }
+    }
+    else
+    {
+        // No mechanical loop ran to clear the previous contact history.
+        std::filesystem::remove(pathDynamic + "AgentInteractions.xml");
     }
 
     /*  Handle non mechanically active agents: simple positional update */

@@ -128,8 +128,8 @@ def test_loaded_tangential_spring(contacts: pd.DataFrame) -> None:
     sticking = force.abs() < 0.95 * limit
     assert sticking.mean() >= 0.95
     # A short saturation can occur when the active disk changes.
-    trial = contacts["trial_spring"] + contacts["viscous"]
-    np.testing.assert_allclose(force, np.clip(trial, -limit, limit), atol=0.002)
+    reconstructed = contacts["spring"] + contacts["viscous"]
+    np.testing.assert_allclose(force, reconstructed, atol=0.002)
     assert (force.abs() <= limit * 1.0001).all()
     elastic = (force - contacts["viscous"])[sticking]
     assert np.sqrt(np.mean(elastic**2)) > 0.1

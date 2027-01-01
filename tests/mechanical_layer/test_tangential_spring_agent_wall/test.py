@@ -131,5 +131,5 @@ def test_loaded_tangential_spring(contacts: pd.DataFrame) -> None:
     elastic = force - contacts["viscous"]
     assert (force.abs() < 0.95 * contacts["limit"]).all()
     assert (elastic.abs() > 0.1).all()
-    # Force and spring history are rounded to six significant digits in the XML.
-    np.testing.assert_allclose(elastic, contacts["trial_spring"], atol=0.02)
+    # Reconstruct the elastic term independently from the local sliding velocity.
+    np.testing.assert_allclose(elastic, contacts["spring"], atol=0.02)

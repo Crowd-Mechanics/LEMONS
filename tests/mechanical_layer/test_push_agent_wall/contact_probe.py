@@ -104,7 +104,7 @@ def probe(
     subprocess.run([sys.executable, str(script)], cwd=directory, check=True, timeout=30)
     state = ET.parse(directory / "AgentDynamics.xml").find("Agent/Kinematics")
     assert state is not None
-    # A pure normal reaction may have no saved tangential history.
+    # A released contact has no history file. A loaded normal contact still does.
     if free or not history.exists():
         return state, None
     walls = ET.parse(history).findall("Agent/Wall")

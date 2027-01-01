@@ -27,7 +27,9 @@
 
 #include "InputStatic.h"
 
+#include <cmath>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -75,6 +77,19 @@ int readParameters(const std::string& file)
     if (timesElement->QueryDoubleAttribute("TimeStepMechanical", &dt_mech) != tinyxml2::XML_SUCCESS)
     {
         cerr << R"(Error: Could not read "TimeStepMechanical" attribute in )" << file << endl;
+        return EXIT_FAILURE;
+    }
+    // A call must span a whole number of mechanical steps. Allow roundoff in the quotient.
+    if (!(dt > 0. && dt_mech > 0.) || !std::isfinite(dt) || !std::isfinite(dt_mech))
+    {
+        cerr << "Error: time steps must be finite and positive." << endl;
+        return EXIT_FAILURE;
+    }
+    const double steps = dt / dt_mech;
+    if (steps < 1. || steps > std::numeric_limits<unsigned>::max() ||
+        std::abs(steps - std::round(steps)) > 4. * std::numeric_limits<double>::epsilon() * steps)
+    {
+        cerr << "Error: TimeStep must be a positive integer multiple of TimeStepMechanical." << endl;
         return EXIT_FAILURE;
     }
     /*  Input and Output directories    */

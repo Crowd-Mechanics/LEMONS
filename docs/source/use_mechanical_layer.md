@@ -40,6 +40,8 @@ The expected tags/fields are
   - ```TimeStep``` (type ```double```) is the total time of the simulation.
   - ```TimeStepMechanical``` (type ```double```) is the (smaller) time interval of the calculation of mechanical contacts.
 
+Both time intervals must be finite and positive. `TimeStep` must be an integer multiple of `TimeStepMechanical` within floating-point roundoff. The library rejects an incomplete last substep before advancing the agents.
+
 Note that when calling the library, an absolute path to the Parameters file should be given, whereas the other string should just contain the file names since the directories in which they have been put are given by the Parameters file.
 
 ### Materials
@@ -289,7 +291,7 @@ The library outputs information about collisions between agents, and between age
 - The total normal force on the agents allows computation of the pressure exerted on them;
 - If the current execution of the library is a part of a series of consecutive runs in time, this file should remain as is since it will be used by the next execution to gather technical information about current existing contacts.
 
-Since this file should not be "prepared" by the user, it will always have the same name ```AgentInteractions.xml``` and will always be stored in the current working directory.
+The library writes `AgentInteractions.xml` in the dynamic directory while contacts carry a positive normal load. A purely normal contact has zero tangential force and can have zero spring displacement. Both vectors are written even when zero. Once all contacts are released, the file is removed.
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
@@ -331,7 +333,7 @@ Since this file should not be "prepared" by the user, it will always have the sa
       - (*mandatory*) For each couple, we can have several ```<Interaction>``` tags, as multiple shapes could touch each other. The tag contains the following:
         - (*mandatory*) ```ParentShape``` refers to the ```Id``` of the shape of the Parent that is in touch with the Child, and that comes from the [Agents file](#agents);
         - (*mandatory*) ```ChildShape``` refers to the ```Id``` of the shape of the Child that is in touch with ```ParentShape```, and that comes from the [Agents file](#agents);
-        - (*mandatory*) ```TangentialRelativeDisplacement``` (type ```std::pair<double>```) is a technical field used by the library to know if there is a contact, that represents the relative displacement that has occurred during the contact;
+        - (*mandatory*) ```TangentialRelativeDisplacement``` (type ```std::pair<double>```) is the tangential spring displacement after applying the Coulomb limit. The next call restores this vector for the same pair of disks;
         - (*mandatory*) ```Fn``` (type ```std::pair<double>```) is the normal force exerted on the ```ParentShape```, as a result of its contact with ```ChildShape```;
         - (*mandatory*) ```Ft``` (type ```std::pair<double>```) is the tangential force exerted on the ```ParentShape```, as a result of its contact with ```ChildShape```.
     - (*optional*) There will be a ```<Wall>``` tag for each contact between the Parent and a wall face:

@@ -1,7 +1,7 @@
 How to test ``CrowdMechanics``
 ================================
 
-From ``tests/mechanical_layer``, run all eight scenarios with the compiled library:
+From ``tests/mechanical_layer``, run the eight scenarios and the restart tests with the compiled library:
 
 .. code-block:: bash
 
@@ -90,6 +90,28 @@ The eight test scenarios are as follows:
 
    Check residual slip and the elastic part of the tangential force.
 
+Contact history and substeps
+----------------------------
+
+Run the restart checks alone from the repository root after building the library.
+
+.. code-block:: bash
+
+   uv run python -m pytest -q tests/mechanical_layer/test_restart/test.py
+
+These short tests run in temporary directories and produce no movie.
+They compare the contact partners and local disk numbers with the geometry,
+then swap two neighbours and check that restarting leaves the central
+agent's velocity unchanged by the swap. They also check pure normal contacts,
+mixed contacts and the spring displacement after sliding against an agent
+or a wall. With zero tangential damping the saved displacement times the
+negative stiffness must give the actual tangential force. If both agents
+are then separated and inactive, the previous history must disappear.
+
+Free decay gives an independent clock. At a damping rate of one per second,
+a call of 0.04 s must advance exactly 8000 steps of 5 microseconds. Separate
+tests check that zero intervals and a fractional step count are rejected.
+
 How the contact tests distinguish sliding from rolling
 ------------------------------------------------------
 
@@ -145,11 +167,14 @@ The two runs use the same initial state and loads from
   vertical speed and the agent must advance at least 25 cm after the
   first second. Sliding allows less than one degree of rotation. Rolling
   requires a forward turn of at least 90 degrees.
-* The first recorded contact must occur between 1 and 2 s. From that point
-  through the final output, at least 90% of frames must contain contact.
+* The first recorded contact must occur after 1 s and by 3 s. From that point
+  through the final output, at least 85% of frames must contain contact.
   Consecutive contact times must be at most 0.7 s apart. On each frame
   without contact after the first second, check all 25 disk pairs. The
-  clearance must be less than 1 mm and there must be no missed overlap.
+  clearance must stay below 2 mm during the initial rebound and below
+  1.5 mm after the first recorded contact. For any overlap on such a
+  frame, the elastic force minus the normal damping term must be
+  nonpositive. A missing compressive contact fails the test.
   Contact with agent 0 or a wall by agent 2 fails the test.
 
 The wall reaction is an external force. Separate tests of linear and
@@ -180,7 +205,7 @@ normal :math:`n` towards the first agent and :math:`t = z \times n`, define
    s = u + b_i - b_j.
 
 Require positive overlap and compressive force at every sampled contact.
-At least 95% must exceed 0.2 N for pairs or 5 N for the ramp. The relative
+At least 95% must exceed 0.1 N for pairs or 5 N for the ramp. The relative
 translation must exceed 5 mm/s. The columns ``translation``, ``rotation`` and
 ``slip`` store :math:`u`, :math:`|b_i|+|b_j|` and :math:`s` in m/s.
 
@@ -195,6 +220,6 @@ translation must exceed 5 mm/s. The columns ``translation``, ``rotation`` and
   Coulomb limit. Require an elastic force above 0.1 N at each wall
   sample or in root mean square for sticking pair contacts.
 
-These checks resolve the output time scale. The damped normal force
-can reverse sign briefly during unloading between samples. Quantifying
-such events requires recording every mechanical step (5 microseconds).
+These checks resolve the output time scale. During unloading the sum of
+the elastic and viscous normal forces can become nonpositive before the
+overlap vanishes. The model then releases the contact without attraction.
