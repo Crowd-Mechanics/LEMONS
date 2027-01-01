@@ -25,3 +25,31 @@ li {
 td, th {
     padding: 0 !important; /* Minimal cell padding for compact tables */
 }
+
+/* Use the native disclosure marker and keyboard interaction for notebook code. */
+.nb-code {
+    margin: 0.5rem 0;
+}
+
+.nb-code > summary {
+    display: list-item;
+    list-style-position: inside;
+    width: fit-content;
+    padding: 0.35rem 0.65rem;
+    border: 1px solid #afc9d9;
+    border-radius: 4px;
+    background: #f3f8fb;
+    color: #19577f;
+    cursor: pointer;
+    font: 600 0.875rem/1.4 sans-serif;
+}
+
+.nb-code > summary:hover,
+.nb-code > summary:focus-visible {
+    background: #e0f0fa;
+}
+
+.nb-code[open] > summary > span:first-child,
+.nb-code:not([open]) > summary > span:last-child {
+    display: none;
+}

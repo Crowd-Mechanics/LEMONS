@@ -3,8 +3,13 @@
 # Configuration file for the Sphinx documentation builder.
 # For the full list of built-in configuration values, see the documentation:
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
+import json
 import os
 import sys
+from pathlib import Path
+
+from docutils import nodes
+from sphinx.application import Sphinx
 
 # Add the source directory to sys.path so Sphinx can find the modules
 sys.path.insert(0, os.path.abspath("../../src"))
@@ -95,3 +100,27 @@ breathe_default_project = "mechanical_layer"
 
 
 nbsphinx_execute = "never"
+
+
+def _fold_notebook_inputs(app: Sphinx, doctree: nodes.document, docname: str) -> None:
+    """Mirror JupyterLab's collapsed inputs in HTML, leaving the outputs visible."""
+    if app.builder.format != "html" or docname not in app.env.nbsphinx_notebooks:
+        return
+
+    # nbsphinx saves the notebook but does not carry cell metadata into the HTML.
+    notebook = Path(app.env.nbsphinx_auxdir) / app.env.nbsphinx_notebooks[docname]
+    cells = json.loads(notebook.read_text(encoding="utf-8"))["cells"]
+    code = (cell for cell in cells if cell["cell_type"] == "code" and cell["metadata"].get("nbsphinx") != "hidden")
+    inputs = [node for node in doctree.findall(nodes.container) if "nbinput" in node["classes"]]
+
+    # Match by document order, since execution counts may be missing or repeated.
+    for cell, block in zip(code, inputs, strict=True):
+        if cell["metadata"].get("jupyter", {}).get("source_hidden"):
+            start = '<details class="nb-code"><summary><span>Show code</span><span>Hide code</span></summary>'
+            # Keep the nbinput class on the original block, not on the opening HTML node.
+            block.parent.replace(block, [nodes.raw("", start, format="html"), block, nodes.raw("", "</details>", format="html")])
+
+
+def setup(app: Sphinx) -> None:
+    """Apply input folding when Sphinx renders a notebook."""
+    app.connect("doctree-resolved", _fold_notebook_inputs)

@@ -71,6 +71,14 @@ Crowd with custom statistics
     :undoc-members:
     :show-inheritance:
 
+Material constants
+~~~~~~~~~~~~~~~~~~
+
+.. automodule:: test_materials_constants
+    :members:
+    :undoc-members:
+    :show-inheritance:
+
 
 
 Backup
